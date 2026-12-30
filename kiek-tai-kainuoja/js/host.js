@@ -107,13 +107,18 @@
     h.serverNow = Date.now();
     try {
       const payload = JSON.parse(JSON.stringify(h));
-      if (client) GP.publishJSON(client, T.state, payload, { qos: 0, retain: true });
+      if (client) {
+        GP.publishJSON(client, T.state, payload, { qos: 0, retain: true });
+        // Directory message lets a TV/projector page find the active room with zero input.
+        GP.publishJSON(client, GP.DISCOVERY_TOPIC, { room, hostId: h.hostId, phase: h.phase, ts: Date.now() });
+      }
     } catch (e) {}
     saveHost();
   }
   function publishHeartbeat() {
     if (!client || !hostConnected || !hostReady || !T || !h) return;
     GP.publishJSON(client, T.hb, { hostId: h.hostId, room, ts: Date.now() });
+    GP.publishJSON(client, GP.DISCOVERY_TOPIC, { room, hostId: h.hostId, phase: h.phase, ts: Date.now() });
   }
   function sendNotice(to, type) {
     if (!client || !T) return;
@@ -321,7 +326,9 @@
     }
     room = nr;
     T = GP.topics(room);
+    const keepHostId = h.hostId;
     h = blankHost();
+    h.hostId = keepHostId;
     answers = {};
     hostReady = true;
     setupRoomUI();

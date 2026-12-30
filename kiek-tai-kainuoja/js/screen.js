@@ -1,6 +1,7 @@
 (function () {
   const params = new URLSearchParams(location.search);
-  const room = GP.cleanRoom(params.get('room') || '');
+  let room = GP.cleanRoom(params.get('room') || '');
+  let T = room.length === 4 ? GP.topics(room) : null;
   const $ = (id) => document.getElementById(id);
   const esc = GP.escapeHTML;
 
@@ -8,29 +9,11 @@
     live: $('screenLive'), room: $('screenRoom'), stageChip: $('screenStageChip'),
     timer: $('screenTimer'), timerNum: $('screenTimerNum'),
     views: { lobby: $('viewLobby'), question: $('viewQuestion'), reveal: $('viewReveal'), break: $('viewBreak'), final: $('viewFinal') },
-    wait: $('screenWait'), waitBig: $('waitBig'), waitSub: $('waitSub'), waitForm: $('screenRoomForm'), waitInput: $('screenRoomInput'),
+    wait: $('screenWait'), waitBig: $('waitBig'), waitSub: $('waitSub'),
     pause: $('screenPause')
   };
 
-  if (room.length !== 4) {
-    els.room.innerHTML = 'Kambarys <b>—</b>';
-    els.waitBig.textContent = 'ĮVESK KAMBARIO KODĄ';
-    els.waitSub.textContent = 'Arba atidaryk šį ekraną iš organizatoriaus valdymo.';
-    els.waitForm.classList.remove('hidden');
-    els.waitForm.style.display = 'flex';
-    els.waitInput.addEventListener('input', () => { els.waitInput.value = GP.cleanRoom(els.waitInput.value); });
-    els.waitForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const r = GP.cleanRoom(els.waitInput.value);
-      if (r.length === 4) location.href = 'screen.html?room=' + encodeURIComponent(r);
-      else els.waitInput.focus();
-    });
-    els.live.style.display = 'none';
-    return;
-  }
-
-  const T = GP.topics(room);
-  els.room.innerHTML = 'Kambarys <b>' + esc(room) + '</b>';
+  els.room.innerHTML = room.length === 4 ? 'Kambarys <b>' + esc(room) + '</b>' : 'Kambarys <b>—</b>';
   let state = null;
   let lastHostSeen = 0;
   let lastPhase = null;
@@ -41,6 +24,8 @@
   let sparseWait = false; // missing initial state vs. lost host
   let client;
   let questionBank = null;
+  let attachedAt = room.length === 4 ? Date.now() : 0;
+  let attachedHostId = '';
 
   function preloadIndexRange(start, count) {
     if (!questionBank || !questionBank.length) return;
@@ -63,6 +48,49 @@
 
   function setView(phase) {
     for (const k in els.views) els.views[k].classList.toggle('active', k === phase);
+  }
+
+  // TV/projector pages with no keyboard/mouse follow the organiser automatically.
+  function attachRoom(newRoom, hostId) {
+    newRoom = GP.cleanRoom(newRoom || '');
+    if (newRoom.length !== 4) return;
+    if (hostId) attachedHostId = attachedHostId || String(hostId);
+    if (newRoom === room) return;
+    const oldT = T;
+    if (client && oldT) {
+      try { client.unsubscribe([oldT.state, oldT.hb]); } catch (e) {}
+    }
+    room = newRoom;
+    T = GP.topics(room);
+    attachedAt = Date.now();
+    if (hostId) attachedHostId = String(hostId);
+    state = null; lastHostSeen = 0; lastPhase = null; renderedQid = null;
+    lobbyShellRoom = null; qrCache = ''; hasStateOnce = false;
+    els.room.innerHTML = 'Kambarys <b>' + esc(room) + '</b>';
+    setView(null);
+    els.timer.classList.remove('on', 'danger', 'paused');
+    els.pause.classList.remove('show');
+    showWait('LAUKIAMA ORGANIZATORIAUS', 'Ekranas prisijungs automatiškai, kai organizatorius paleis žaidimą…');
+    if (client) {
+      try { client.subscribe([T.state, T.hb], { qos: 0 }); } catch (e) {}
+    }
+  }
+
+  function handleDirectory(d) {
+    const dirRoom = GP.cleanRoom(d.room || '');
+    if (dirRoom.length !== 4) return;
+    const ts = Number(d.ts) || 0;
+    if (ts && Date.now() - ts > 20000) return; // stale organiser heartbeat
+    const hostId = String(d.hostId || '');
+    if (!room) { attachRoom(dirRoom, hostId); return; }
+    if (dirRoom === room) {
+      if (!attachedHostId && hostId) attachedHostId = hostId;
+      return;
+    }
+    const sameHost = !!(hostId && attachedHostId && hostId === attachedHostId);
+    const staleAtStartup = !hasStateOnce && Date.now() - attachedAt > 1500 && Date.now() - lastHostSeen > 3000;
+    const silent = Date.now() - attachedAt > 4500 && Date.now() - lastHostSeen > 5000;
+    if (sameHost || staleAtStartup || silent) attachRoom(dirRoom, hostId);
   }
 
   function boardRows(list, opts) {
@@ -370,11 +398,15 @@
 
   let hasStateOnce = false;
 
-  client = GP.connectMQTT('gp-screen-' + room + '-' + Math.random().toString(36).slice(2, 6), {
+  client = GP.connectMQTT('gp-screen-' + (room || 'auto') + '-' + Math.random().toString(36).slice(2, 6), {
     onConnect() {
-      client.subscribe([T.state, T.hb], { qos: 0 });
+      // Always listen for the active organiser room; a TV page opened with no room/keyboard follows it.
+      client.subscribe(GP.DISCOVERY_TOPIC, { qos: 0 });
+      if (T) client.subscribe([T.state, T.hb], { qos: 0 });
       if (!hasStateOnce) {
-        showWait('LAUKIAMA ORGANIZATORIAUS', 'Atidarykite organizatoriaus valdymą ir paleiskite žaidimą…');
+        showWait('LAUKIAMA ORGANIZATORIAUS', room
+          ? 'Atidarykite organizatoriaus valdymą ir paleiskite žaidimą…'
+          : 'Ekranas automatiškai prisijungs prie organizatoriaus kambario…');
       }
     },
     onReconnect() {},
@@ -386,11 +418,13 @@
     let data = null;
     try { data = JSON.parse(payload.toString()); } catch (e) { return; }
     if (!data) return;
-    lastHostSeen = Date.now();
+    if (topic === GP.DISCOVERY_TOPIC) { handleDirectory(data); return; }
+    if (!T) return;
     if (topic === T.state) {
+      lastHostSeen = Date.now();
       if (hasStateOnce && state && data.rev === state.rev && data.phase === state.phase) {
         // Same revision = periodic authoritative resend; keep the DOM stable.
-        if (!waitForHostShown) updateFrame(); else updateFrame();
+        updateFrame();
         return;
       }
       state = GP.applyStateClock(data);
@@ -398,8 +432,10 @@
       hideWait();
       renderState();
       updateFrame();
+    } else if (topic === T.hb) {
+      lastHostSeen = Date.now();
+      updateFrame();
     }
-    if (topic === T.hb) updateFrame();
   });
 
   setInterval(updateFrame, 100);
@@ -419,6 +455,8 @@
     .catch(() => {});
 
   if (!hasStateOnce) {
-    showWait('LAUKIAMA ORGANIZATORIAUS', 'Atidarykite organizatoriaus valdymą ir paleiskite žaidimą…');
+    showWait('LAUKIAMA ORGANIZATORIAUS', room
+      ? 'Atidarykite organizatoriaus valdymą ir paleiskite žaidimą…'
+      : 'Ekranas automatiškai prisijungs prie organizatoriaus kambario…');
   }
 })();

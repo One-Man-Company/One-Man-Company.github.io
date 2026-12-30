@@ -9,6 +9,7 @@
   GP.PER_STAGE = 20;
   GP.TOTAL = 100;
   GP.TOPIC_ROOT = 'onemancompany/kiek-tai-kainuoja/v1';
+  GP.DISCOVERY_TOPIC = GP.TOPIC_ROOT + '/_directory';
   GP.BROKER = 'wss://broker.emqx.io:8084/mqtt';
 
   GP.topics = function (room) {
