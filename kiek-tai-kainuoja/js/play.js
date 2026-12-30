@@ -96,6 +96,23 @@
   // ---- view helpers ----
   const esc = GP.escapeHTML;
 
+  function mobileRows(n) {
+    if (window.innerWidth > 700) return 7;
+    return window.innerHeight < 700 ? Math.min(4, n) : n;
+  }
+
+  function syncViewportHeight() {
+    if (window.visualViewport) {
+      document.documentElement.style.setProperty('--play-vh', window.visualViewport.height + 'px');
+    }
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncViewportHeight);
+    window.visualViewport.addEventListener('scroll', syncViewportHeight);
+  }
+  window.addEventListener('resize', syncViewportHeight);
+  syncViewportHeight();
+
   function hideAllViews() {
     for (const v of [els.viewLobby, els.viewQuestion, els.viewReveal, els.viewBreak, els.viewFinal]) v.classList.add('hidden');
   }
@@ -111,7 +128,7 @@
     const finalNow = !!(state && state.phase === 'final' && !joined);
     els.joinBtn.disabled = !connected || finalNow;
     els.nameInput.disabled = finalNow;
-    els.joinTitle.textContent = finalNow ? 'Žaidimas jau baigėsi' : 'Įvesk savo vardą';
+    els.joinTitle.textContent = finalNow ? 'Žaidimas jau baigėsi' : 'Įvesk vardą';
     els.joinSub.textContent = finalNow
       ? 'Šis kambarys baigė žaidimą. Paprašyk organizatoriaus naujo kambario kodo.'
       : 'Ir viskas — daugiau jokių registracijų. Tada spėsi kiekvieno daikto kainą.';
@@ -185,7 +202,7 @@
         <p class="q-maker">Gamintojas: <b>${esc(q.manufacturer)}</b><br>Pardavėjas: <b>${esc(q.seller)}</b></p>
         <div class="q-form" id="guessFormWrap">
           <form id="guessForm" novalidate autocomplete="off">
-            <label class="field-label" for="guessInput">Kiek tai kainuoja? Tavo spėjimas</label>
+            <label class="field-label" for="guessInput">Tavo spėjimas</label>
             <div class="guess-row">
               <div class="guess-input-wrap">
                 <input class="input" id="guessInput" type="text" inputmode="decimal" enterkeyhint="send" autocomplete="off" placeholder="0,00" aria-describedby="guessError">
@@ -276,7 +293,7 @@
     if (paused) {
       timeSlot.innerHTML = '';
       pauseSlot.innerHTML = `<div class="pause-cover"><b>PAUZĖ</b><span>Organizatorius sustabdė laiką. Netrukus tęsime.</span></div>`;
-      formWrap.classList.add('locked-form');
+      formWrap.classList.add('hidden');
       input.disabled = true; btn.disabled = true; btn.textContent = 'Pauzė';
       return;
     }
@@ -338,7 +355,7 @@
       </div>` : ''}
       <div class="p-card p-lb">
         <div class="lb-title"><h3>Taškai</h3><span class="chip chip-gold">${state.qIndex + 1}/100</span></div>
-        <div class="p-lb-list">${lbRows(results, playerId, { topN: 7 })}</div>
+        <div class="p-lb-list">${lbRows(results, playerId, { topN: mobileRows(5) })}</div>
       </div>`;
     updateTimerBadge();
   }
@@ -357,7 +374,7 @@
         </div>
         ${state.paused ? '<div class="pause-cover"><b>PAUZĖ</b><span>Organizatorius sustabdė žaidimą.</span></div>' : ''}
         <div class="lb-title"><h3>Tarpinė lentelė</h3><span class="chip">${(state.players || []).length} žaidėjų</span></div>
-        <div class="p-lb-list">${lbRows(list, playerId, { topN: 6 })}</div>
+        <div class="p-lb-list">${lbRows(list, playerId, { topN: mobileRows(5) })}</div>
       </div>`;
     updateTimerBadge();
   }
@@ -379,7 +396,7 @@
     els.viewFinal.innerHTML = head + `
       <div class="p-card p-lb">
         <div class="lb-title"><h3>Geriausi žaidėjai</h3><span class="chip">${list.length}</span></div>
-        <div class="p-lb-list">${lbRows(list, playerId, { topN: 7 })}</div>
+        <div class="p-lb-list">${lbRows(list, playerId, { topN: mobileRows(6) })}</div>
         <p class="p-sub" style="margin:14px 0 0">Ačiū už žaidimą! Organizatorius gali paleisti naują kambarį.</p>
       </div>`;
     updateTimerBadge();
