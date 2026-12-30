@@ -109,6 +109,24 @@
     for (let i = from; i < to; i++) GP.preloadQuestion(questionBank[i]);
   }
 
+  const SLIDER_MIN_CENTS = 100, SLIDER_MAX_CENTS = 500000, SLIDER_STEPS = 1000;
+  function roundSliderCents(c) {
+    if (c < 5000) return Math.max(100, Math.round(c / 5) * 5);
+    if (c < 20000) return Math.round(c / 10) * 10;
+    if (c < 100000) return Math.round(c / 100) * 100;
+    return Math.round(c / 500) * 500;
+  }
+  function sliderPosToCents(pos) {
+    const t = Math.max(0, Math.min(1, Number(pos) / SLIDER_STEPS));
+    return roundSliderCents(SLIDER_MIN_CENTS * Math.pow(SLIDER_MAX_CENTS / SLIDER_MIN_CENTS, t));
+  }
+  function centsToSliderPos(c) {
+    if (!c || c <= SLIDER_MIN_CENTS) return 0;
+    if (c >= SLIDER_MAX_CENTS) return SLIDER_STEPS;
+    return Math.round(SLIDER_STEPS * Math.log(c / SLIDER_MIN_CENTS) / Math.log(SLIDER_MAX_CENTS / SLIDER_MIN_CENTS));
+  }
+  function inputCentsText(c) { return (c / 100).toFixed(2).replace('.', ','); }
+
   function syncViewportHeight() {
     if (window.visualViewport) {
       document.documentElement.style.setProperty('--play-vh', window.visualViewport.height + 'px');
@@ -208,7 +226,7 @@
           <span class="chip">Klausimas ${q.n}/100</span>
         </div>
         <h2 class="q-name">${esc(q.name)}</h2>
-        <p class="q-maker">Gamintojas: <b>${esc(q.manufacturer)}</b><br>Pardavėjas: <b>${esc(q.seller)}</b></p>
+        <p class="q-maker"><span class="maker-line">Gamintojas: <b>${esc(q.manufacturer)}</b></span><span class="seller-line">Pardavėjas: <b>${esc(q.seller)}</b></span></p>
         <div class="q-form" id="guessFormWrap">
           <form id="guessForm" novalidate autocomplete="off">
             <label class="field-label" for="guessInput">Tavo spėjimas</label>
@@ -218,6 +236,11 @@
                 <span class="guess-eur">€</span>
               </div>
               <button class="btn btn-primary btn-lg" id="guessBtn" type="submit">Spėti</button>
+            </div>
+            <div class="guess-slider-wrap">
+              <span class="gs-end">1 €</span>
+              <input type="range" id="guessSlider" min="0" max="1000" step="1" value="0" aria-label="Kainos slankiklis">
+              <span class="gs-end">5 000 €</span>
             </div>
             <div class="field-error" id="guessError" role="alert"></div>
           </form>
@@ -231,6 +254,24 @@
 
     const input = $('guessInput');
     const form = $('guessForm');
+    const slider = $('guessSlider');
+    function syncSliderFromInput() {
+      if (!slider) return;
+      const cents = GP.parseGuessCents(input.value);
+      if (cents === null) return;
+      if (document.activeElement !== slider) {
+        slider.value = String(centsToSliderPos(cents));
+        slider.style.setProperty('--pct', (Number(slider.value) / SLIDER_STEPS * 100) + '%');
+      }
+    }
+    if (slider) {
+      slider.addEventListener('input', () => {
+        const cents = sliderPosToCents(slider.value);
+        input.value = inputCentsText(cents);
+        slider.style.setProperty('--pct', (Number(slider.value) / SLIDER_STEPS * 100) + '%');
+        const ge = $('guessError'); if (ge) ge.textContent = '';
+      });
+    }
     input.addEventListener('input', () => {
       let v = input.value.replace(/[^\d.,\s]/g, '').replace(/\s+/g, '');
       const firstSep = v.search(/[.,]/);
@@ -240,6 +281,7 @@
         v = head + tail;
       }
       input.value = v;
+      syncSliderFromInput();
       const ge = $('guessError'); if (ge) ge.textContent = '';
     });
     input.addEventListener('keydown', (e) => {
