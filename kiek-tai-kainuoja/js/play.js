@@ -41,6 +41,7 @@
   let hostLost = false;
   let joinTimer = null;
   let lastJoinAttempt = 0;
+  let questionBank = null;
 
   function showConn(show) {
     els.connBanner.classList.toggle('hidden', !show);
@@ -99,6 +100,13 @@
   function mobileRows(n) {
     if (window.innerWidth > 700) return 7;
     return window.innerHeight < 700 ? Math.min(4, n) : n;
+  }
+
+  function preloadIndexRange(start, count) {
+    if (!questionBank || !questionBank.length) return;
+    const from = Math.max(0, Number(start) || 0);
+    const to = Math.min(questionBank.length, from + (count || 3));
+    for (let i = from; i < to; i++) GP.preloadQuestion(questionBank[i]);
   }
 
   function syncViewportHeight() {
@@ -178,6 +186,7 @@
     els.lobbyHello.textContent = 'Prisijungei, ' + (wantName || 'žaidėjau') + '!';
     const players = state.players || [];
     els.lobbyCount.textContent = players.length + (players.length === 1 ? ' žaidėjas' : ' žaidėjų');
+    preloadIndexRange(0, 3);
     els.lobbyPlayers.innerHTML = players.length
       ? players.map(p => `<div class="p-lb-row${p.id === playerId ? ' me' : ''}">
           <span class="rank">${p.id === playerId ? '★' : '·'}</span>
@@ -192,7 +201,7 @@
     const imgs = (q.images || []).slice(0, 2);
     const mediaCls = imgs.length > 1 ? 'two' : 'one';
     els.viewQuestion.innerHTML = `<div class="card p-card q-panel">
-      <div class="q-media ${mediaCls}">${imgs.map(src => `<img src="${esc(src)}" alt="${esc(q.name)}" draggable="false">`).join('')}</div>
+      <div class="q-media ${mediaCls}">${imgs.map(src => `<img src="${esc(src)}" alt="${esc(q.name)}" draggable="false" loading="eager" decoding="async" fetchpriority="high">`).join('')}</div>
       <div class="q-body">
         <div class="q-meta-row">
           <span class="chip chip-gold">${Number(state.stage) + 1}/5 etapas</span>
@@ -216,7 +225,7 @@
         <div id="submittedSlot"></div>
         <div id="timeupSlot"></div>
         <div id="pauseSlot"></div>
-        <div class="q-note"><span id="answerProgress"></span><span>20 sek. · 3-2-1 tšk.</span></div>
+        <div class="q-note"><span id="answerProgress"></span><span id="guessTimeNote"></span></div>
       </div>
     </div>`;
 
@@ -276,6 +285,8 @@
 
     const progress = $('answerProgress');
     if (progress) progress.textContent = `Atsakė ${(state.answeredIds || []).length} / ${(state.players || []).length}`;
+    const timeNote = $('guessTimeNote');
+    if (timeNote) timeNote.textContent = `${GP.durationSec(state)} sek. · 3-2-1 tšk.`;
 
     if (answered) {
       formWrap.classList.add('hidden');
@@ -322,6 +333,8 @@
       renderedQid = q.id;
       pendingAnswer = null;
       buildQuestionView();
+      const idx = Math.max(0, (Number(q.n) || 1) - 1);
+      if (questionBank) { GP.preloadQuestion(questionBank[idx]); preloadIndexRange(idx, 3); }
     }
     // if this is a new question, any pending answer from an earlier question is void
     if (pendingAnswer && pendingAnswer.qid !== q.id) pendingAnswer = null;
@@ -357,6 +370,8 @@
         <div class="lb-title"><h3>Taškai</h3><span class="chip chip-gold">${state.qIndex + 1}/100</span></div>
         <div class="p-lb-list">${lbRows(results, playerId, { topN: mobileRows(5) })}</div>
       </div>`;
+    GP.preloadImage(rev.proof || '');
+    preloadIndexRange((Number(state.qIndex) || 0) + 1, 3);
     updateTimerBadge();
   }
 
@@ -434,7 +449,7 @@
     badge.classList.remove('off');
     const rem = GP.remainingMs(state);
     const sec = rem <= 0 ? 0 : Math.ceil(rem / 1000);
-    els.timerNum.textContent = String(Math.min(20, sec));
+    els.timerNum.textContent = String(sec);
     badge.classList.toggle('danger', !state.paused && sec <= 5);
     badge.classList.toggle('paused', !!state.paused);
     badge.setAttribute('aria-label', state.paused ? 'Pauzė' : 'Liko sekundžių: ' + sec);
@@ -545,6 +560,20 @@
       }
     }
   }, 100);
+
+  fetch('data/questions.json')
+    .then(r => r.ok ? r.json() : null)
+    .then(data => {
+      if (!data) return;
+      questionBank = data.questions || [];
+      preloadIndexRange(0, 3);
+      if (state && joined && state.phase === 'question' && state.question) {
+        const idx = Math.max(0, (Number(state.question.n) || 1) - 1);
+        GP.preloadQuestion(questionBank[idx]);
+        preloadIndexRange(idx, 3);
+      }
+    })
+    .catch(() => {});
 
   // initial UI state
   showJoinPanel();

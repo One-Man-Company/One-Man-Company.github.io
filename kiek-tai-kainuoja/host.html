@@ -80,6 +80,23 @@
           <div class="ctrl-mini-board" id="ctrlMiniBoard"></div>
         </div>
 
+        <div class="duration-box" id="durationBox">
+          <div class="duration-head">
+            <label for="durationInput">Laikas atsakymui</label>
+            <span id="durationNote">galioja visiems kitiems klausimams</span>
+          </div>
+          <div class="duration-row">
+            <button class="dur-btn" type="button" data-duration-step="-5" aria-label="Sumažinti 5 sekundėmis">−5</button>
+            <div class="duration-input">
+              <input id="durationInput" type="number" inputmode="numeric" min="5" max="300" step="1" value="30" aria-label="Sekundžių skaičius vienam klausimui">
+              <span>sek.</span>
+            </div>
+            <button class="dur-btn" type="button" data-duration-step="5" aria-label="Padidinti 5 sekundėmis">+5</button>
+            <button class="dur-preset" type="button" data-duration-set="30">30</button>
+            <button class="dur-preset" type="button" data-duration-set="60">60</button>
+          </div>
+        </div>
+
         <div class="ctrl-actions" id="ctrlActions"></div>
         <div class="ctrl-hint" id="ctrlHint"></div>
       </aside>

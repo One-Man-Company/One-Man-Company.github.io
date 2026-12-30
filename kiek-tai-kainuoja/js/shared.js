@@ -2,7 +2,9 @@
 (function () {
   const GP = {};
   GP.ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  GP.DURATION_MS = 20000;
+  GP.DURATION_MS = 30000;
+  GP.MIN_DURATION_MS = 5000;
+  GP.MAX_DURATION_MS = 300000;
   GP.STAGES = 5;
   GP.PER_STAGE = 20;
   GP.TOTAL = 100;
@@ -134,6 +136,32 @@
   GP.remainingSec = function (state) {
     const ms = GP.remainingMs(state);
     return ms <= 0 ? 0 : Math.ceil(ms / 1000);
+  };
+  GP.durationMs = function (state, fallbackMs) {
+    const v = state && Number(state.durationMs);
+    if (v && isFinite(v)) return Math.max(GP.MIN_DURATION_MS, Math.min(GP.MAX_DURATION_MS, v));
+    const f = Number(fallbackMs);
+    if (f && isFinite(f)) return Math.max(GP.MIN_DURATION_MS, Math.min(GP.MAX_DURATION_MS, f));
+    return GP.DURATION_MS;
+  };
+  GP.durationSec = function (state, fallbackMs) {
+    return Math.round(GP.durationMs(state, fallbackMs) / 1000);
+  };
+
+  // Warm the browser cache ahead of the reveal/question so photos are painted instantly.
+  GP._preloaded = GP._preloaded || new Map();
+  GP.preloadImage = function (src) {
+    if (!src || GP._preloaded.has(src)) return;
+    const img = new Image();
+    img.decoding = 'async';
+    try { img.fetchPriority = 'low'; } catch (e) {}
+    img.src = src;
+    GP._preloaded.set(src, img);
+  };
+  GP.preloadQuestion = function (q) {
+    if (!q) return;
+    (q.images || []).forEach(GP.preloadImage);
+    if (q.proof) GP.preloadImage(q.proof);
   };
 
   GP.connectMQTT = function (clientId, handlers) {

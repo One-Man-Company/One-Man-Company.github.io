@@ -14,10 +14,12 @@
     ctrlPhase: $('ctrlPhase'), ctrlQnum: $('ctrlQnum'), ctrlQuestionBlock: $('ctrlQuestionBlock'),
     ctrlTimerBox: $('ctrlTimerBox'), ctrlTimer: $('ctrlTimer'), ctrlPlayers: $('ctrlPlayers'), ctrlAnswered: $('ctrlAnswered'),
     ctrlMiniBoard: $('ctrlMiniBoard'), ctrlActions: $('ctrlActions'), ctrlHint: $('ctrlHint'),
-    qrModal: $('qrModal'), qrModalImage: $('qrModalImage'), qrModalCode: $('qrModalCode'), qrModalClose: $('qrModalClose')
+    qrModal: $('qrModal'), qrModalImage: $('qrModalImage'), qrModalCode: $('qrModalCode'), qrModalClose: $('qrModalClose'),
+    durationBox: $('durationBox'), durationInput: $('durationInput')
   };
 
-  const DURATION_MS = 20000;
+  const DURATION_MS = 30000;
+  const MIN_DURATION_S = 5, MAX_DURATION_S = 300;
   const TOTAL = 100, PER_STAGE = 20, STAGES = 5;
 
   let meta = null;
@@ -56,9 +58,17 @@
     } catch (e) { return null; }
   }
 
+  function clampDuration(ms) {
+    const n = Number(ms) || DURATION_MS;
+    return Math.max(MIN_DURATION_S * 1000, Math.min(MAX_DURATION_S * 1000, Math.round(n / 1000) * 1000));
+  }
+  function currentDurationSec() {
+    return Math.round((h && h.durationMs ? clampDuration(h.durationMs) : DURATION_MS) / 1000);
+  }
   function blankHost() {
     return {
       hostId: GP.uuid(), room, rev: 0, phase: 'lobby', stage: 0, qIndex: 0,
+      durationMs: DURATION_MS,
       question: null, startedAt: null, endsAt: null, serverNow: 0,
       paused: false, remainingMs: null, players: [], answeredIds: [],
       reveal: null, break: null, final: null, leaderboard: [], lastPoints: {}
@@ -75,6 +85,7 @@
     base.hostId = host.hostId || base.hostId;
     base.room = r;
     const merged = Object.assign(base, host, { room: r });
+    merged.durationMs = clampDuration(merged.durationMs || (meta && meta.durationMs) || DURATION_MS);
     merged.players = Array.isArray(merged.players) ? merged.players : [];
     merged.answeredIds = Array.isArray(merged.answeredIds) ? merged.answeredIds : [];
     merged.lastPoints = merged.lastPoints && typeof merged.lastPoints === 'object' ? merged.lastPoints : {};
@@ -131,8 +142,9 @@
     h.stage = Math.floor(index / PER_STAGE);
     h.qIndex = index;
     h.question = publicQ(q);
+    h.durationMs = clampDuration(h.durationMs || (meta && meta.durationMs) || DURATION_MS);
     h.startedAt = Date.now();
-    h.endsAt = h.startedAt + (meta && meta.durationMs ? meta.durationMs : DURATION_MS);
+    h.endsAt = h.startedAt + h.durationMs;
     h.paused = false;
     h.remainingMs = null;
     h.answeredIds = [];
@@ -145,6 +157,21 @@
     bump();
     publishState();
     renderHost();
+  }
+
+  function setDurationSec(sec) {
+    if (!h) return;
+    const s = Math.max(MIN_DURATION_S, Math.min(MAX_DURATION_S, Math.round(Number(sec) || 30)));
+    const ms = s * 1000;
+    if (h.durationMs === ms) { syncDurationUI(true); return; }
+    h.durationMs = ms;
+    bump(); publishState(); renderHost(); syncDurationUI(true);
+  }
+
+  function syncDurationUI(force) {
+    const input = els.durationInput;
+    if (!input) return;
+    if (force || document.activeElement !== input) input.value = String(currentDurationSec());
   }
 
   function revealQuestion(reason) {
@@ -400,7 +427,7 @@
     if (h.phase === 'question') {
       const rem = h.paused ? Math.max(0, Number(h.remainingMs) || 0) : Math.max(0, h.endsAt - Date.now());
       const sec = rem <= 0 ? 0 : Math.ceil(rem / 1000);
-      el.textContent = String(Math.min(20, sec));
+      el.textContent = String(sec);
       box.classList.toggle('danger', !h.paused && sec <= 5);
       box.classList.toggle('paused', !!h.paused);
     } else {
@@ -428,6 +455,7 @@
   function renderHost() {
     if (!h) return;
     updateTimerUI();
+    syncDurationUI(false);
     const players = h.players || [];
     const phase = h.phase;
     const q = h.question;
@@ -441,7 +469,7 @@
         ? 'Parodyk QR ekrane — žaidėjai jungiasi vardais. Paspausk „Pradėti žaidimą“, kai būsite pasiruošę.'
         : 'Dar niekas neprisijungė. Parodyk QR kodą ekrane arba telefone ir pakviesk žaidėjus.'}</div>`;
       actions = `<button class="btn btn-primary btn-lg" data-action="start">▶ Pradėti žaidimą</button>`;
-      hint = `<b>Pirmas klausimas prasidės iškart paspaudus.</b> 100 daiktų · 5 etapai po 20 · 20 sek. klausimui. Žaidėjai gali jungtis ir vėliau — nors geriausia prieš startą.`;
+      hint = `<b>Pirmas klausimas prasidės iškart paspaudus.</b> 100 daiktų · 5 etapai po 20 · ${currentDurationSec()} sek. klausimui. Žaidėjai gali jungtis ir vėliau — nors geriausia prieš startą.`;
       metricsAnswered = '—';
     } else if (phase === 'question') {
       phaseLabel = h.paused ? 'PAUZĖ' : 'KLAUSIMAS';
@@ -455,7 +483,7 @@
         hint = `<b>Pauzė.</b> Laikas sustabdytas ties ${sec} s. Žaidėjai negali siųsti atsakymų, ekranas rodo „Pauzė“. Paspausk „Tęsti laiką“, kai būsite pasiruošę.`;
       } else {
         actions = `<button class="btn btn-coral btn-lg" data-action="revealNow">Parodyti atsakymus dabar</button><button class="btn btn-ghost" data-action="pause">⏸ Pauzė</button>`;
-        hint = `<b>Kai atsakys visi žaidėjai arba baigsis 20 s, atsakymai parodomi automatiškai.</b> Norėdamas sustabdyti laiką diskusijai, spausk „Pauzė“.`;
+        hint = `<b>Kai atsakys visi žaidėjai arba baigsis ${currentDurationSec()} s, atsakymai parodomi automatiškai.</b> Norėdamas sustabdyti laiką diskusijai, spausk „Pauzė“.`;
       }
     } else if (phase === 'reveal') {
       const rev = h.reveal || {};
@@ -610,6 +638,25 @@
   });
 
   // ---------- UI actions ----------
+  function commitDurationInput() {
+    const raw = String(els.durationInput.value || '').trim();
+    const v = parseInt(raw, 10);
+    if (!raw || !Number.isFinite(v)) { syncDurationUI(true); return; }
+    setDurationSec(v);
+  }
+  if (els.durationInput) {
+    els.durationInput.addEventListener('change', commitDurationInput);
+    els.durationInput.addEventListener('blur', commitDurationInput);
+    els.durationInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); els.durationInput.blur(); } });
+  }
+  if (els.durationBox) {
+    els.durationBox.addEventListener('click', (e) => {
+      const step = e.target.closest('[data-duration-step]');
+      const set = e.target.closest('[data-duration-set]');
+      if (step) setDurationSec(currentDurationSec() + Number(step.dataset.durationStep));
+      else if (set) setDurationSec(Number(set.dataset.durationSet));
+    });
+  }
   els.ctrlActions.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-action]');
     if (!btn || btn.disabled) return;

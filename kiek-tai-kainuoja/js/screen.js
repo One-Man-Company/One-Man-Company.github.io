@@ -40,6 +40,14 @@
   let qrCache = '';
   let sparseWait = false; // missing initial state vs. lost host
   let client;
+  let questionBank = null;
+
+  function preloadIndexRange(start, count) {
+    if (!questionBank || !questionBank.length) return;
+    const from = Math.max(0, Number(start) || 0);
+    const to = Math.min(questionBank.length, from + (count || 3));
+    for (let i = from; i < to; i++) GP.preloadQuestion(questionBank[i]);
+  }
 
   // For the waiting overlay, show "laukiama" until the first state, then hide.
   function showWait(big, sub) {
@@ -96,9 +104,9 @@
         <div class="lobby-copy">
           <span class="kicker">Prisijunk dabar · tereikia tik vardo</span>
           <h1>KIEK TAI <span class="gold">KAINUOJA</span>?!</h1>
-          <p class="lobby-lead">100 neįtikėtinų daiktų iš Lietuvos parduotuvių. Pamatysi daiktą, jo gamintoją ir pardavėją — per 20 sekundžių spėk, kiek jis kainuoja.</p>
+          <p class="lobby-lead" id="lobbyLead"></p>
           <div class="lobby-rules">
-            <div class="rule-card"><b>20 s</b><span>vienam daiktui</span></div>
+            <div class="rule-card"><b id="lobbyTimeRule"></b><span>vienam daiktui</span></div>
             <div class="rule-card"><b>3 · 2 · 1</b><span>arčiausias · antras · trečias</span></div>
             <div class="rule-card"><b>5 × 20</b><span>etapai ir pertraukos</span></div>
           </div>
@@ -117,6 +125,12 @@
     }
     const countEl = $('lobbyCount');
     const listEl = $('lobbyPlayers');
+    const sec = GP.durationSec(state);
+    const leadEl = $('lobbyLead');
+    if (leadEl) leadEl.textContent = `100 neįtikėtinų daiktų iš Lietuvos parduotuvių. Pamatysi daiktą, jo gamintoją ir pardavėją — per ${sec} sekundžių spėk, kiek jis kainuoja.`;
+    const timeRuleEl = $('lobbyTimeRule');
+    if (timeRuleEl) timeRuleEl.textContent = sec + ' s';
+    preloadIndexRange(0, 3);
     if (countEl) countEl.textContent = players.length + (players.length === 1 ? ' prisijungęs' : ' prisijungę');
     if (listEl) {
       listEl.innerHTML = players.length
@@ -144,7 +158,7 @@
         <div class="q-kicker-row">
           <span class="chip chip-gold">Klausimas ${q.n} / 100</span>
           <span class="chip">${Number(state.stage) + 1} etapas</span>
-          <span class="chip chip-blue">20 sekundžių</span>
+          <span class="chip chip-blue" id="screenTimeChip">${GP.durationSec(state)} sek.</span>
         </div>
         <h1 class="q-title">${esc(q.name)}</h1>
         <div class="q-facts">
@@ -167,6 +181,8 @@
     const total = (state.players || []).length;
     if (!total) ans.innerHTML = 'Dar nėra prisijungusių žaidėjų';
     else ans.innerHTML = `Atsakė <b>${answered}</b> / ${total}`;
+    const timeChip = $('screenTimeChip');
+    if (timeChip) timeChip.textContent = GP.durationSec(state) + ' sek.';
   }
 
   function renderQuestion() {
@@ -174,6 +190,11 @@
     if (q.id !== renderedQid) {
       renderedQid = q.id;
       buildQuestionView();
+      const idx = Math.max(0, (Number(q.n) || 1) - 1);
+      if (questionBank) {
+        GP.preloadQuestion(questionBank[idx]);
+        preloadIndexRange(idx, 3);
+      }
     }
     updateQuestionDynamics();
   }
@@ -209,7 +230,7 @@
         </div>
         <div class="reveal-proof-wrap">
           <div class="proof-frame">
-            <img src="${esc(rev.proof || '')}" alt="Pigu.lt kainos ekrano nuotrauka: ${esc(rev.name || q.name || '')}" loading="eager">
+            <img src="${esc(rev.proof || '')}" alt="Pigu.lt kainos ekrano nuotrauka: ${esc(rev.name || q.name || '')}" loading="eager" decoding="async" fetchpriority="high">
           </div>
           <div class="proof-strip">
             <div class="ps-left">
@@ -220,6 +241,8 @@
           </div>
         </div>
       </div>`;
+    GP.preloadImage(rev.proof || '');
+    preloadIndexRange((Number(state.qIndex) || 0) + 1, 3);
   }
 
   // ---------- BREAK ----------
@@ -328,7 +351,7 @@
       els.timer.classList.add('on');
       const rem = GP.remainingMs(state);
       const sec = rem <= 0 ? 0 : Math.ceil(rem / 1000);
-      els.timerNum.textContent = String(Math.min(20, sec));
+      els.timerNum.textContent = String(sec);
       els.timer.classList.toggle('danger', !state.paused && sec <= 5);
       els.timer.classList.toggle('paused', !!state.paused);
     } else {
@@ -380,6 +403,20 @@
   });
 
   setInterval(updateFrame, 100);
+
+  // Load the bank once so upcoming photos and price proofs can be cached before they are shown.
+  fetch('data/questions.json')
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(data => {
+      questionBank = data.questions || [];
+      preloadIndexRange(0, 3);
+      if (state && state.phase === 'question' && state.question) {
+        const idx = Math.max(0, (Number(state.question.n) || 1) - 1);
+        GP.preloadQuestion(questionBank[idx]);
+        preloadIndexRange(idx, 3);
+      }
+    })
+    .catch(() => {});
 
   if (!hasStateOnce) {
     showWait('LAUKIAMA ORGANIZATORIAUS', 'Atidarykite organizatoriaus valdymą ir paleiskite žaidimą…');
