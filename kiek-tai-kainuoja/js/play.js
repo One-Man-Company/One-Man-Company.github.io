@@ -102,6 +102,8 @@
     return window.innerHeight < 700 ? Math.min(4, n) : n;
   }
 
+  function stateTotal(st) { return Math.max(1, Math.min((questionBank && questionBank.length) || 100, Number(st && st.totalQuestions) || 100)); }
+
   function preloadIndexRange(start, count) {
     if (!questionBank || !questionBank.length) return;
     const from = Math.max(0, Number(start) || 0);
@@ -223,7 +225,7 @@
       <div class="q-body">
         <div class="q-meta-row">
           <span class="chip chip-gold">${Number(state.stage) + 1}/5 etapas</span>
-          <span class="chip">Klausimas ${q.n}/100</span>
+          <span class="chip">Klausimas ${q.n}/${stateTotal(state)}</span>
         </div>
         <h2 class="q-name">${esc(q.name)}</h2>
         <p class="q-maker"><span class="maker-line">Gamintojas: <b>${esc(q.manufacturer)}</b></span><span class="seller-line">Pardavėjas: <b>${esc(q.seller)}</b></span></p>
@@ -409,7 +411,7 @@
         <div class="proof-foot"><span>Kainos kadras · ${esc(rev.sourceName || 'pigu.lt')}</span><a href="${esc(rev.sourceUrl)}" target="_blank" rel="noopener">Šaltinis ↗</a></div>
       </div>` : ''}
       <div class="p-card p-lb">
-        <div class="lb-title"><h3>Taškai</h3><span class="chip chip-gold">${state.qIndex + 1}/100</span></div>
+        <div class="lb-title"><h3>Taškai</h3><span class="chip chip-gold">${state.qIndex + 1}/${stateTotal(state)}</span></div>
         <div class="p-lb-list">${lbRows(results, playerId, { topN: mobileRows(5) })}</div>
       </div>`;
     GP.preloadImage(rev.proof || '');

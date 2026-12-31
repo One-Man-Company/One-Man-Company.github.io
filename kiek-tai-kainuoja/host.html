@@ -90,6 +90,24 @@
           <div class="ctrl-mini-board" id="ctrlMiniBoard"></div>
         </div>
 
+        <div class="duration-box count-box" id="countBox">
+          <div class="duration-head">
+            <label for="countInput">Klausimų skaičius</label>
+            <span>tik prieš startą · 5–100</span>
+          </div>
+          <div class="duration-row count-row">
+            <button class="dur-btn" type="button" data-count-step="-5">−5</button>
+            <div class="duration-input">
+              <input id="countInput" type="number" inputmode="numeric" min="5" max="100" step="1" value="100" aria-label="Klausimų skaičius žaidime">
+              <span>kl.</span>
+            </div>
+            <button class="dur-btn" type="button" data-count-step="5">+5</button>
+            <button class="dur-preset" type="button" data-count-set="20">20</button>
+            <button class="dur-preset" type="button" data-count-set="50">50</button>
+            <button class="dur-preset" type="button" data-count-set="100">100</button>
+          </div>
+        </div>
+
         <div class="duration-box" id="durationBox">
           <div class="duration-head">
             <label for="durationInput">Laikas atsakymui</label>

@@ -145,6 +145,8 @@
     return '';
   }
 
+  function stateTotal(st) { return Math.max(1, Math.min((questionBank && questionBank.length) || 100, Number(st && st.totalQuestions) || 100)); }
+
   function fitRoster(listEl, count) {
     if (!listEl) return;
     if (!count) {
@@ -253,7 +255,7 @@
       <div class="screen-board tv-board">
         <div class="board-head">
           <h2>TAŠKAI</h2>
-          <span class="chip chip-gold">${q.n} / 100</span>
+          <span class="chip chip-gold">${q.n} / ${stateTotal(state)}</span>
         </div>
         <div class="board-list tv-board-list" id="screenBoardList"></div>
       </div>
@@ -277,22 +279,31 @@
   }
 
   function fitQuestionText() {
+    if (!state || state.phase !== 'question') return;
     const info = els.views.question.querySelector('.screen-question-info');
     if (!info) return;
     const title = info.querySelector('.q-title');
     if (!title) return;
     title.style.removeProperty('font-size');
+    const vals = Array.from(info.querySelectorAll('.q-fact .val'));
+    vals.forEach(v => v.style.removeProperty('font-size'));
     if (window.innerWidth < 761) return;
     const H = info.clientHeight;
     if (!H) return;
-    const facts = info.querySelector('.q-facts');
-    const prog = info.querySelector('.q-progress-row');
-    const contentH = () => title.scrollHeight + (facts ? facts.offsetHeight : 0) + (prog ? prog.offsetHeight : 0);
+    const overflow = () => info.scrollHeight > info.clientHeight + 1;
     let size = parseFloat(getComputedStyle(title).fontSize) || 82;
     let guard = 0;
-    while (contentH() + 40 > H && size > 36 && guard++ < 25) {
-      size -= 3;
+    while (overflow() && size > 26 && guard++ < 45) {
+      size -= 2;
       title.style.setProperty('font-size', size.toFixed(1) + 'px', 'important');
+    }
+    if (overflow() && vals.length) {
+      let vsize = parseFloat(getComputedStyle(vals[0]).fontSize) || 54;
+      let vguard = 0;
+      while (overflow() && vsize > 22 && vguard++ < 35) {
+        vsize -= 2;
+        vals.forEach(v => v.style.setProperty('font-size', vsize.toFixed(1) + 'px', 'important'));
+      }
     }
   }
 
@@ -315,6 +326,8 @@
       fitBoardList(board, desk.length);
     }
     fitQuestionText();
+    requestAnimationFrame(() => fitQuestionText());
+    setTimeout(() => fitQuestionText(), 180);
   }
 
   function renderQuestion() {
@@ -357,7 +370,7 @@
       <div class="screen-board tv-board">
         <div class="board-head">
           <h2>TAŠKAI</h2>
-          <span class="chip chip-gold">${Number(state.qIndex) + 1} / 100</span>
+          <span class="chip chip-gold">${Number(state.qIndex) + 1} / ${stateTotal(state)}</span>
         </div>
         <div class="board-list tv-board-list${results.length > 10 ? ' show-sub' : ''}" id="revealBoardList">${rows || '<div class="tv-empty">Nėra rezultatų.</div>'}</div>
       </div>
@@ -403,7 +416,7 @@
         <span class="kicker">${completed} etapas baigtas</span>
         <h1>PERTRAUKA</h1>
         <p>Laikas atsikvėpti ir pasikalbėti. Organizatorius netrukus paleis <b>${nextStage} etapą</b> — dar ${5 - completed} priešakyje.</p>
-        <div class="break-next">Kitas: <b>${nextStage} etapas</b> · klausimai ${Number(br.nextQIndex) + 1}–${Math.min(100, Number(br.nextQIndex) + 20)}</div>
+        <div class="break-next">Kitas: <b>${nextStage} etapas</b> · klausimai ${Number(br.nextQIndex) + 1}–${Math.min(stateTotal(state), Number(br.nextQIndex) + 20)}</div>
         <div class="stage-track" aria-label="Etapų eiga">${track}</div>
       </div>
       <div class="screen-board break-board">
@@ -519,7 +532,7 @@
     }).join('');
     els.views.final.innerHTML = `
       <div class="final-head">
-        <span class="kicker">Žaidimas baigtas · 100 daiktų</span>
+        <span class="kicker">Žaidimas baigtas · ${stateTotal(state)} daiktų</span>
         <h1>GALUTINIAI REZULTATAI</h1>
       </div>
       <div class="final-table-wrap">
@@ -691,7 +704,7 @@
     if (!state || !questionBank || !questionBank.length) return;
     if (state.phase === 'reveal') {
       const nextIndex = Number(state.qIndex) + 1;
-      if (nextIndex >= questionBank.length) { fbFinish(); return; }
+      if (nextIndex >= stateTotal(state)) { fbFinish(); return; }
       const per = GP.PER_STAGE || 20;
       if (nextIndex % per === 0) {
         const completed = nextIndex / per;
@@ -711,7 +724,7 @@
       }
     } else if (state.phase === 'break') {
       const n = Number(state.break && state.break.nextQIndex);
-      if (Number.isInteger(n) && n < questionBank.length) fbBegin(n);
+      if (Number.isInteger(n) && n < stateTotal(state)) fbBegin(n);
     }
   }
   function fbTick() {
@@ -750,7 +763,7 @@
     } else if (state.phase === 'final') {
       els.stageChip.textContent = 'Pabaiga';
     } else {
-      els.stageChip.textContent = '5 etapai · 100 daiktų';
+      els.stageChip.textContent = `${stateTotal(state)} klausimų`;
     }
   }
 

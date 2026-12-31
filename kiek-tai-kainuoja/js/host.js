@@ -19,12 +19,15 @@
     qrModal: $('qrModal'), qrModalImage: $('qrModalImage'), qrModalCode: $('qrModalCode'), qrModalClose: $('qrModalClose'),
     durationBox: $('durationBox'), durationInput: $('durationInput'),
     modeBox: $('modeBox'), modeNote: $('modeNote'),
+    countBox: $('countBox'), countInput: $('countInput'),
     hostQrCard: $('hostQrCard'), hostQrImage: $('hostQrImage'), hostQrRoom: $('hostQrRoom'), hostQrTest: $('hostQrTest')
   };
 
   const DURATION_MS = 30000;
   const MIN_DURATION_S = 5, MAX_DURATION_S = 300;
-  const TOTAL = 100, PER_STAGE = 20, STAGES = 5;
+  const TOTAL = 100, PER_STAGE = 20, STAGES = 5, MIN_TOTAL_Q = 5;
+  function totalQ() { return Math.max(MIN_TOTAL_Q, Math.min(TOTAL, Math.round(Number(h && h.totalQuestions) || TOTAL))); }
+  function clampTotal(v) { return Math.max(MIN_TOTAL_Q, Math.min(TOTAL, Math.round(Number(v) || TOTAL))); }
 
   let meta = null;
   let questions = null; // array
@@ -74,7 +77,7 @@
   function blankHost() {
     return {
       hostId: GP.uuid(), room, rev: 0, phase: 'lobby', stage: 0, qIndex: 0,
-      durationMs: DURATION_MS, mode: 'manual', autoNextAt: null,
+      durationMs: DURATION_MS, totalQuestions: TOTAL, mode: 'manual', autoNextAt: null,
       question: null, startedAt: null, endsAt: null, serverNow: 0,
       paused: false, remainingMs: null, players: [], answeredIds: [],
       reveal: null, break: null, final: null, leaderboard: [], lastPoints: {}
@@ -92,6 +95,7 @@
     base.room = r;
     const merged = Object.assign(base, host, { room: r });
     merged.durationMs = clampDuration(merged.durationMs || (meta && meta.durationMs) || DURATION_MS);
+    merged.totalQuestions = clampTotal(merged.totalQuestions || TOTAL);
     merged.mode = merged.mode === 'auto' ? 'auto' : 'manual';
     merged.autoNextAt = Number.isFinite(Number(merged.autoNextAt)) ? Number(merged.autoNextAt) : null;
     if (merged.mode !== 'auto') merged.autoNextAt = null;
@@ -304,8 +308,8 @@
     }
     if (h.phase === 'reveal') {
       const nextIndex = Number(h.qIndex) + 1;
-      if (nextIndex >= TOTAL) { finishGame(); return; }
-      if (nextIndex % PER_STAGE === 0) {
+      if (nextIndex >= totalQ()) { finishGame(); return; }
+      if (nextIndex % PER_STAGE === 0 && nextIndex < totalQ()) {
         const completed = nextIndex / PER_STAGE;
         const lb = makeLeaderboard();
         h.phase = 'break';
@@ -327,7 +331,7 @@
     }
     if (h.phase === 'break') {
       const n = h.break && Number(h.break.nextQIndex);
-      if (Number.isInteger(n) && n < TOTAL) beginQuestion(n);
+      if (Number.isInteger(n) && n < totalQ()) beginQuestion(n);
       return;
     }
   }
@@ -370,9 +374,11 @@
     T = GP.topics(room);
     const keepHostId = h.hostId;
     const keepMode = h.mode;
+    const keepTotal = h.totalQuestions || TOTAL;
     h = blankHost();
     h.hostId = keepHostId;
     h.mode = keepMode === 'auto' ? 'auto' : 'manual';
+    h.totalQuestions = clampTotal(keepTotal);
     answers = {};
     hostReady = true;
     setupRoomUI();
@@ -540,6 +546,25 @@
     }
   }
 
+  function setTotalQuestions(v) {
+    if (!h) return;
+    if (h.phase !== 'lobby') { if (els.countInput) els.countInput.value = String(totalQ()); GP.toast('Klausimų skaičių galima keisti tik prieš startą', 'error'); return; }
+    const n = clampTotal(v);
+    if (h.totalQuestions === n) { syncCountUI(true); return; }
+    h.totalQuestions = n;
+    bump(); publishState(); renderHost(); syncCountUI(true);
+  }
+  function syncCountUI(force) {
+    if (!els.countInput) return;
+    if (force || document.activeElement !== els.countInput) els.countInput.value = String(totalQ());
+  }
+  function commitCountInput() {
+    if (!els.countInput) return;
+    const v = Number(String(els.countInput.value || '').trim());
+    if (Number.isFinite(v) && v >= MIN_TOTAL_Q && v <= TOTAL) setTotalQuestions(v);
+    else { els.countInput.value = String(totalQ()); GP.toast(`Įvesk skaičių nuo ${MIN_TOTAL_Q} iki ${TOTAL}`, 'error'); }
+  }
+
   function setMode(mode) {
     if (!h) return;
     const m = mode === 'auto' ? 'auto' : 'manual';
@@ -566,8 +591,8 @@
     const sec = Math.max(0, Math.ceil((h.autoNextAt - Date.now()) / 1000));
     if (h.phase === 'reveal') {
       const nextIndex = Number(h.qIndex) + 1;
-      if (nextIndex >= TOTAL) btn.textContent = `🏆 Rezultatai po ${sec} s (arba spausk dabar)`;
-      else if (nextIndex % PER_STAGE === 0) btn.textContent = `☕ Pertrauka po ${sec} s (arba spausk dabar)`;
+      if (nextIndex >= totalQ()) btn.textContent = `🏆 Rezultatai po ${sec} s (arba spausk dabar)`;
+      else if (nextIndex % PER_STAGE === 0 && nextIndex < totalQ()) btn.textContent = `☕ Pertrauka po ${sec} s (arba spausk dabar)`;
       else btn.textContent = `⏭ Kitas klausimas po ${sec} s (arba spausk dabar)`;
     } else if (h.phase === 'break') {
       btn.textContent = `▶ Tęsti po ${sec} s (arba spausk dabar)`;
@@ -579,7 +604,9 @@
     if (els.hostQrCard) els.hostQrCard.classList.toggle('hidden', h.phase !== 'lobby');
     updateTimerUI();
     syncModeUI();
+    syncCountUI(false);
     syncDurationUI(false);
+    if (els.countBox) els.countBox.classList.toggle('hidden', h.phase !== 'lobby');
     const players = h.players || [];
     const phase = h.phase;
     const q = h.question;
@@ -593,11 +620,11 @@
         ? 'Parodyk QR ekrane — žaidėjai jungiasi vardais. Paspausk „Pradėti žaidimą“, kai būsite pasiruošę.'
         : 'Dar niekas neprisijungė. Parodyk QR kodą ekrane arba telefone ir pakviesk žaidėjus.'}</div>`;
       actions = `<button class="btn btn-primary btn-lg" data-action="start">▶ Pradėti žaidimą</button>`;
-      hint = `<b>Pirmas klausimas prasidės iškart paspaudus.</b> 100 daiktų · 5 etapai po 20 · ${currentDurationSec()} sek. klausimui. Žaidėjai gali jungtis ir vėliau — nors geriausia prieš startą.`;
+      hint = `<b>Pirmas klausimas prasidės iškart paspaudus.</b> ${totalQ()} klausimų · etapai po 20 · ${currentDurationSec()} sek. klausimui. Klausimų skaičių gali keisti tik dabar, prieš startą.`;
       metricsAnswered = '—';
     } else if (phase === 'question') {
       phaseLabel = h.paused ? 'PAUZĖ' : 'KLAUSIMAS';
-      qnum = `${q.n} / ${TOTAL}`;
+      qnum = `${q.n} / ${totalQ()}`;
       const first = q.images && q.images[0];
       questionHTML = `<img class="ctrl-thumb" src="${esc(first || '')}" alt=""><div class="ctrl-qtext"><p class="ctrl-qname">${esc(q.name)}</p><p class="ctrl-qmeta">Gamintojas: ${esc(q.manufacturer)}<br>Pardavėjas: ${esc(q.seller)}</p></div>`;
       metricsAnswered = `${(h.answeredIds || []).length}/${players.length}`;
@@ -612,7 +639,7 @@
     } else if (phase === 'reveal') {
       const rev = h.reveal || {};
       phaseLabel = 'ATSAKYMAI · LENTELĖ';
-      qnum = `${Number(h.qIndex) + 1} / ${TOTAL}`;
+      qnum = `${Number(h.qIndex) + 1} / ${totalQ()}`;
       if (q) {
         questionHTML = `<img class="ctrl-thumb" src="${esc((q.images || [])[0] || '')}" alt=""><div class="ctrl-qtext"><p class="ctrl-qname">${esc(q.name)}</p><p class="ctrl-qmeta">Tikroji kaina: <b style="color:var(--gold)">${GP.formatEUR(rev.priceCents)}</b> · ${esc(rev.sourceName || 'pigu.lt')}</p></div>`;
       }
@@ -620,12 +647,12 @@
       actions = `<button class="btn btn-primary btn-lg" data-action="next">Kitas klausimas →</button>`;
       hint = h.mode === 'auto'
         ? `<b>Automatinis režimas.</b> Lentelė su spėjimais ir 3/2/1 taškais lieka 15 s, tada kitas klausimas įsijungs pats. Gali spausti anksčiau.`
-        : `Kitas klausimas: <b>${Number(h.qIndex) + 1 + 1} / ${TOTAL}</b>. Paspausk, kai žaidėjai pamatys kainą ir lentelę.`;
+        : `Kitas klausimas: <b>${Number(h.qIndex) + 1 + 1} / ${totalQ()}</b>. Paspausk, kai žaidėjai pamatys kainą ir lentelę.`;
     } else if (phase === 'break') {
       const br = h.break || {};
       phaseLabel = 'PERTRAUKA';
       qnum = `po ${br.stageCompleted || 1} etapo`;
-      questionHTML = `<div class="ctrl-empty">☕ <b>${br.stageCompleted || 1} etapas baigtas.</b> Diskusijų pertrauka prieš ${br.nextStage || 2} etapą (klausimai ${Number(br.nextQIndex) + 1}–${Math.min(TOTAL, Number(br.nextQIndex) + PER_STAGE)}).</div>`;
+      questionHTML = `<div class="ctrl-empty">☕ <b>${br.stageCompleted || 1} etapas baigtas.</b> Diskusijų pertrauka prieš ${br.nextStage || 2} etapą (klausimai ${Number(br.nextQIndex) + 1}–${Math.min(totalQ(), Number(br.nextQIndex) + PER_STAGE)}).</div>`;
       actions = `<button class="btn btn-primary btn-lg" data-action="next">▶ Tęsti — ${br.nextStage || 2} etapas</button><button class="btn btn-ghost" data-action="pause">${h.paused ? '▶ Nuimti pauzę' : '⏸ Pauzė'}</button>`;
       hint = h.mode === 'auto'
         ? `<b>Automatinis režimas.</b> Pertrauka ekrane lieka 15 s, tada pats įsijungs ${br.nextStage || 2} etapas. Gali spausti „Tęsti“ anksčiau.`
@@ -634,7 +661,7 @@
       const fin = h.final || {};
       const lb = fin.leaderboard || h.leaderboard || [];
       phaseLabel = 'PABAIGA';
-      qnum = '100 / 100';
+      qnum = `${totalQ()} / ${totalQ()}`;
       questionHTML = `<div class="ctrl-empty">🏆 <b>Žaidimas baigtas.</b> ${lb[0] ? `Laimėtojas — ${esc(lb[0].name)} (${lb[0].score} tšk.)` : 'Rezultatų nėra.'} Ekrane rodoma galutinė lentelė.</div>`;
       actions = `<button class="btn btn-primary btn-lg" data-action="newGame">Naujas žaidimas</button><button class="btn btn-ghost" data-action="endGame">Baigti žaidimą</button>`;
       hint = `<b>Galutinė lentelė ekrane išliks tol, kol paspausi „Naujas žaidimas“ arba „Baigti žaidimą“.</b> Naujas žaidimas sukurs naują kambarį ir QR; „Baigti žaidimą“ grąžins ekraną į laukimą.`;
@@ -645,12 +672,12 @@
       const nextBtn = els.ctrlActions.querySelector('[data-action="next"]');
       // Label depends on what comes after this reveal
       if (nextBtn) {
-        if (nextIndex >= TOTAL) nextBtn.textContent = '🏆 Rodyti galutinius rezultatus';
-        else if (nextIndex % PER_STAGE === 0) nextBtn.textContent = `☕ Baigti ${nextIndex / PER_STAGE} etapą → pertrauka`;
+        if (nextIndex >= totalQ()) nextBtn.textContent = '🏆 Rodyti galutinius rezultatus';
+        else if (nextIndex % PER_STAGE === 0 && nextIndex < totalQ()) nextBtn.textContent = `☕ Baigti ${nextIndex / PER_STAGE} etapą → pertrauka`;
         else nextBtn.textContent = 'Kitas klausimas →';
       }
-      if (nextIndex >= TOTAL) hint = `<b>Paskutinis klausimas atsakytas.</b> Paspausk ir parodyk galutinę lentelę.`;
-      else if (nextIndex % PER_STAGE === 0) hint = `<b>Po šio klausimo — pertrauka diskusijoms.</b> Paspausk, kad ekrane pasirodytų pertrauka ir tarpinė lentelė.`;
+      if (nextIndex >= totalQ()) hint = `<b>Paskutinis klausimas atsakytas.</b> Paspausk ir parodyk galutinę lentelę.`;
+      else if (nextIndex % PER_STAGE === 0 && nextIndex < totalQ()) hint = `<b>Po šio klausimo — pertrauka diskusijoms.</b> Paspausk, kad ekrane pasirodytų pertrauka ir tarpinė lentelė.`;
     }
 
     els.ctrlPhase.textContent = phaseLabel;
@@ -676,8 +703,8 @@
       const nextIndex = Number(h.qIndex) + 1;
       const btn = els.ctrlActions.querySelector('[data-action="next"]');
       if (btn) {
-        if (nextIndex >= TOTAL) btn.textContent = '🏆 Rodyti galutinius rezultatus';
-        else if (nextIndex % PER_STAGE === 0) btn.textContent = `☕ Baigti ${nextIndex / PER_STAGE} etapą → pertrauka`;
+        if (nextIndex >= totalQ()) btn.textContent = '🏆 Rodyti galutinius rezultatus';
+        else if (nextIndex % PER_STAGE === 0 && nextIndex < totalQ()) btn.textContent = `☕ Baigti ${nextIndex / PER_STAGE} etapą → pertrauka`;
         else btn.textContent = 'Kitas klausimas →';
       }
     }
@@ -783,6 +810,19 @@
     els.durationInput.addEventListener('change', commitDurationInput);
     els.durationInput.addEventListener('blur', commitDurationInput);
     els.durationInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); els.durationInput.blur(); } });
+  }
+  if (els.countInput) {
+    els.countInput.addEventListener('change', commitCountInput);
+    els.countInput.addEventListener('blur', commitCountInput);
+    els.countInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); els.countInput.blur(); } });
+  }
+  if (els.countBox) {
+    els.countBox.addEventListener('click', (e) => {
+      const step = e.target.closest('[data-count-step]');
+      const set = e.target.closest('[data-count-set]');
+      if (step) setTotalQuestions(totalQ() + Number(step.dataset.countStep));
+      else if (set) setTotalQuestions(Number(set.dataset.countSet));
+    });
   }
   if (els.modeBox) {
     els.modeBox.addEventListener('click', (e) => {
