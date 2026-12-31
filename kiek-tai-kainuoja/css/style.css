@@ -1227,6 +1227,123 @@ img { max-width: 100%; }
   .screen-body .final-rest { width: 100% !important; }
 }
 
+/* waiting-for-organiser QR screen */
+.screen-body .screen-overlay.waiting.show {
+  display: grid; grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
+  gap: clamp(26px, 2.5vw, 52px); align-items: center; text-align: left;
+  padding: clamp(16px, 2vh, 24px) clamp(20px, 2vw, 38px);
+  background:
+    radial-gradient(1200px 700px at 88% -10%, rgba(255, 203, 69, .16), transparent 60%),
+    radial-gradient(900px 620px at -8% 100%, rgba(255, 93, 98, .1), transparent 62%),
+    linear-gradient(180deg, #0b0d16, #101321 55%, #0a0c14);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.screen-body .wait-qr-card {
+  width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: center;
+  gap: clamp(8px, 1vh, 12px); padding: clamp(14px, 1.4vw, 26px); border-radius: 34px;
+  background: #fbf8ee; color: #131018; box-shadow: 0 28px 70px rgba(0,0,0,.45);
+}
+.screen-body .wait-qr-card .qr-caption {
+  margin: 0; text-align: center; color: #5e574c; font-weight: 900;
+  font-size: clamp(22px, 1.85vw, 36px); letter-spacing: .09em;
+}
+.screen-body .wait-qr { width: 100%; flex: 0 1 auto; height: auto; aspect-ratio: 1; min-height: 0; background: #fff; border-radius: 18px; overflow: hidden; }
+.screen-body .wait-qr svg { width: 100%; height: 100%; display: block; }
+.screen-body .wait-qr-card .qr-code { margin: 0; text-align: center; font-size: clamp(38px, 3.4vw, 64px); letter-spacing: .06em; line-height: .95; }
+.screen-body .wait-copy { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: clamp(16px, 2.4vh, 28px); }
+.screen-body .screen-overlay.waiting .wait-copy .big {
+  font-family: var(--font-display); font-size: clamp(56px, 5vw, 96px); line-height: 1.03; letter-spacing: -.035em;
+  color: var(--ink); text-align: left; overflow-wrap: anywhere;
+}
+.screen-body .screen-overlay.waiting .wait-copy .sub {
+  font-size: clamp(24px, 2vw, 38px); line-height: 1.28; color: #fff; font-weight: 800; text-align: left; max-width: 960px;
+}
+
+@media (min-width: 761px) {
+  /* even bigger TV typography */
+  .screen-body .tv-qr .qr-caption { font-size: clamp(26px, 2.2vw, 42px); }
+  .screen-body .tv-qr .qr-code { font-size: clamp(72px, 6.6vw, 122px); }
+  .screen-body .tv-roster-head span { font-size: clamp(44px, 4.4vw, 82px); }
+  .screen-body .tv-roster-head b { font-size: clamp(60px, 5.7vw, 110px); }
+  .screen-body .tv-player { font-size: clamp(38px, 3.5vw, 72px); padding: clamp(8px, 1.2vh, 16px) clamp(16px, 1.5vw, 28px); }
+  .screen-body .tv-player .dot { width: clamp(54px, 4.2vw, 82px); height: clamp(54px, 4.2vw, 82px); font-size: clamp(22px, 1.8vw, 34px); }
+  .screen-body .tv-player-list.cols-2 .tv-player { font-size: clamp(26px, 2.3vw, 42px); padding: clamp(7px, .8vh, 12px) clamp(10px, 1vw, 18px); }
+  .screen-body .tv-player-list.cols-2 .dot { width: clamp(32px, 2.6vw, 48px); height: clamp(32px, 2.6vw, 48px); font-size: clamp(14px, 1.05vw, 20px); }
+
+  .screen-body .screen-header .logo { font-size: clamp(32px, 2.8vw, 48px); }
+  .screen-body .screen-stagechip { font-size: clamp(22px, 1.85vw, 34px); }
+  .screen-body .screen-timer { min-width: clamp(150px, 11vw, 220px); padding: clamp(7px, 1.1vh, 16px) clamp(12px, 1.2vw, 24px); border-radius: 28px; }
+  .screen-body .screen-timer .tnum { font-size: clamp(72px, 7vw, 126px); }
+  .screen-body .screen-timer .tlabel { font-size: clamp(18px, 1.5vw, 28px); }
+  .screen-body .tv-board { padding: clamp(18px, 1.6vw, 32px); }
+  .screen-body .tv-board .board-head h2 { font-size: clamp(38px, 3.2vw, 58px); }
+  .screen-body .tv-board .board-head .chip { font-size: clamp(22px, 1.8vw, 34px); }
+  .screen-body .tv-board .lb-row { padding: clamp(10px, 1.35vh, 19px) clamp(12px, 1.1vw, 20px); }
+  .screen-body .tv-board .lb-rank { font-size: clamp(30px, 2.5vw, 46px); }
+  .screen-body .tv-board .lb-name { font-size: clamp(30px, 2.7vw, 48px); }
+  .screen-body .tv-board .lb-gain { font-size: clamp(22px, 1.8vw, 32px); }
+  .screen-body .tv-board .lb-total { font-size: clamp(30px, 2.7vw, 48px); }
+  .screen-body .tv-board-list.cols-2 .lb-name { font-size: clamp(20px, 1.7vw, 30px); }
+  .screen-body .tv-board-list.cols-2 .lb-rank, .screen-body .tv-board-list.cols-2 .lb-total { font-size: clamp(20px, 1.65vw, 28px); }
+  .screen-body .tv-board-list.cols-2 .lb-gain { font-size: clamp(16px, 1.25vw, 22px); }
+  .screen-body .q-title { font-size: clamp(48px, 4vw, 76px); }
+  .screen-body .q-fact { padding: clamp(15px, 1.8vh, 24px) clamp(16px, 1.3vw, 26px); }
+  .screen-body .q-fact .lbl { font-size: clamp(18px, 1.35vw, 24px); }
+  .screen-body .q-fact .val { font-size: clamp(30px, 2.6vw, 48px); }
+  .screen-body .answered-counter { font-size: clamp(26px, 2.2vw, 42px); }
+  .screen-body .price-banner .pb-label { font-size: clamp(16px, 1.2vw, 24px); }
+  .screen-body .price-banner .pb-prod { font-size: clamp(28px, 2.3vw, 44px); }
+  .screen-body .price-banner .pb-meta { font-size: clamp(19px, 1.45vw, 28px); }
+  .screen-body .price-banner .pb-price { font-size: clamp(54px, 5.2vw, 102px); }
+  .screen-body .pb-thumb { width: clamp(108px, 8vw, 160px); }
+  .screen-body .proof-strip .ps-sub { font-size: clamp(18px, 1.35vw, 26px); }
+  .screen-body .proof-strip a { font-size: clamp(20px, 1.55vw, 30px); padding: .5em .85em; }
+  .screen-body #viewBreak .lb-name { font-size: clamp(24px, 2.2vw, 40px); }
+  .screen-body #viewBreak .lb-rank, .screen-body #viewBreak .lb-total { font-size: clamp(24px, 2.1vw, 38px); }
+  .screen-body #viewFinal .podium-name { font-size: clamp(24px, 2.2vw, 42px); }
+  .screen-body #viewFinal .podium-score { font-size: clamp(20px, 1.8vw, 34px); }
+}
+
+@media (max-width: 760px) {
+  /* waiting-for-organiser QR on a phone */
+  .screen-body .screen-overlay.waiting.show {
+    display: flex; flex-direction: column; justify-content: center; align-items: stretch;
+    gap: 12px; padding: 16px; overflow: auto; text-align: center; background: #0b0d16;
+  }
+  .screen-body .wait-qr-card { width: 100%; max-width: 336px; height: auto; margin: 0 auto; padding: 12px; border-radius: 20px; gap: 7px; }
+  .screen-body .wait-qr-card .qr-caption { font-size: 13px; letter-spacing: .08em; }
+  .screen-body .wait-qr { flex: none; aspect-ratio: 1; border-radius: 12px; }
+  .screen-body .wait-qr-card .qr-code { font-size: 42px; margin-top: 0; }
+  .screen-body .wait-copy { gap: 8px; }
+  .screen-body .screen-overlay.waiting .wait-copy .big {
+    font-size: clamp(28px, 8.4vw, 40px); line-height: 1.1; text-align: center; letter-spacing: -.025em;
+  }
+  .screen-body .screen-overlay.waiting .wait-copy .sub { font-size: 15px; line-height: 1.4; text-align: center; max-width: none; }
+
+  /* maximally big but phone-safe text on all screen views */
+  .screen-body .tv-qr .qr-card { max-width: 100%; padding: 12px; gap: 8px; }
+  .screen-body .tv-qr .qr-caption { font-size: 15px; }
+  .screen-body .tv-qr .qr-code { font-size: 58px; }
+  .screen-body .tv-roster-head span { font-size: 30px; }
+  .screen-body .tv-roster-head b { font-size: 40px; }
+  .screen-body .tv-player { font-size: 26px; padding: 12px 14px; gap: 10px; }
+  .screen-body .tv-player .dot { width: 38px; height: 38px; font-size: 16px; }
+  .screen-body .tv-board .board-head h2 { font-size: 22px; }
+  .screen-body .tv-board .lb-name { font-size: 18px; }
+  .screen-body .tv-board .lb-rank, .screen-body .tv-board .lb-total { font-size: 18px; }
+  .screen-body .tv-board .lb-gain { font-size: 15px; }
+  .screen-body .q-title { font-size: 28px; line-height: 1.06; }
+  .screen-body .q-fact .lbl { font-size: 11px; }
+  .screen-body .q-fact .val { font-size: 19px; }
+  .screen-body .answered-counter { font-size: 17px; }
+  .screen-body .price-banner .pb-label { font-size: 11px; }
+  .screen-body .price-banner .pb-prod { font-size: 19px; }
+  .screen-body .price-banner .pb-meta { font-size: 12px; }
+  .screen-body .price-banner .pb-price { font-size: 48px; }
+  .screen-body .media-board { height: min(39dvh, 300px); }
+  .screen-body .proof-frame { height: min(39dvh, 280px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }

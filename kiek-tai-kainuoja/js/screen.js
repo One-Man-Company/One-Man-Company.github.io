@@ -10,9 +10,14 @@
     live: $('screenLive'), room: $('screenRoom'), stageChip: $('screenStageChip'),
     timer: $('screenTimer'), timerNum: $('screenTimerNum'),
     views: { lobby: $('viewLobby'), question: $('viewQuestion'), reveal: $('viewReveal'), break: $('viewBreak'), final: $('viewFinal') },
-    wait: $('screenWait'), waitBig: $('waitBig'), waitSub: $('waitSub'),
+    wait: $('screenWait'), waitBig: $('waitBig'), waitSub: $('waitSub'), waitQr: $('waitQr'),
     pause: $('screenPause')
   };
+
+  if (els.waitQr) {
+    const hostUrl = new URL('host.html', location.href).href;
+    els.waitQr.innerHTML = GP.makeQR(hostUrl) || '<div style="padding:20px;color:#333">QR</div>';
+  }
 
   els.room.innerHTML = room.length === 4 ? 'Kambarys <b>' + esc(room) + '</b>' : 'Kambarys <b>—</b>';
   let state = null;
@@ -72,7 +77,7 @@
     if (els.root) els.root.classList.add('is-lobby');
     els.timer.classList.remove('on', 'danger', 'paused');
     els.pause.classList.remove('show');
-    showWait('LAUKIAMA ORGANIZATORIAUS', 'Ekranas prisijungs automatiškai, kai organizatorius paleis žaidimą…');
+    showWait('LAUKIAMA ORGANIZATORIAUS', 'Nuskenuok QR kodu ir atidaryk valdymą telefone');
     if (client) {
       try { client.subscribe([T.state, T.hb], { qos: 0 }); } catch (e) {}
     }
@@ -156,7 +161,7 @@
     const listEl = $('lobbyPlayers');
     if (countEl) countEl.textContent = String(players.length);
     if (listEl) {
-      listEl.className = 'tv-player-list' + (players.length > 12 ? ' cols-2' : '') + (players.length > 24 ? ' dense' : '');
+      listEl.className = 'tv-player-list' + (players.length > 8 ? ' cols-2' : '') + (players.length > 16 ? ' dense' : '');
       listEl.innerHTML = players.length
         ? players.map(p => `<div class="tv-player"><span class="dot" style="background:${GP.avatarColor(p.name)}">${esc(GP.initials(p.name))}</span><span class="tv-player-name">${esc(p.name)}</span></div>`).join('')
         : '<div class="tv-empty">Laukiame pirmo žaidėjo…</div>';
@@ -400,8 +405,8 @@
       if (T) client.subscribe([T.state, T.hb], { qos: 0 });
       if (!hasStateOnce) {
         showWait('LAUKIAMA ORGANIZATORIAUS', room
-          ? 'Atidarykite organizatoriaus valdymą ir paleiskite žaidimą…'
-          : 'Ekranas automatiškai prisijungs prie organizatoriaus kambario…');
+          ? 'Nuskenuok QR kodu ir atidaryk valdymą telefone'
+          : 'Nuskenuok QR kodu ir atidaryk valdymą telefone');
       }
     },
     onReconnect() {},
@@ -451,7 +456,7 @@
 
   if (!hasStateOnce) {
     showWait('LAUKIAMA ORGANIZATORIAUS', room
-      ? 'Atidarykite organizatoriaus valdymą ir paleiskite žaidimą…'
-      : 'Ekranas automatiškai prisijungs prie organizatoriaus kambario…');
+      ? 'Nuskenuok QR kodu ir atidaryk valdymą telefone'
+      : 'Nuskenuok QR kodu ir atidaryk valdymą telefone');
   }
 })();
