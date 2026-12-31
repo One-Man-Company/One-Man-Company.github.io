@@ -331,12 +331,27 @@
     updateQuestionDynamics();
   }
 
+  function revealRows(list) {
+    return (list || []).map((r, i) => {
+      const rank = i + 1;
+      const cls = rank <= 3 ? ' r' + rank : '';
+      const lp = Number(r.lastPoints) || 0;
+      const gcls = lp === 3 ? ' g3' : lp === 2 ? ' g2' : lp === 1 ? ' g1' : '';
+      const guess = r.answered && r.guessCents != null ? `Spėjo <b>${GP.formatEUR(r.guessCents)}</b>` : 'Neatsakė';
+      return `<div class="lb-row reveal-row${cls}">
+        <span class="lb-rank">${rank}</span>
+        <span class="lb-info"><span class="lb-name">${esc(r.name)}</span><span class="lb-sub"><span>${guess}</span><span class="lb-gain${gcls}">+${lp}</span></span></span>
+        <span class="lb-total">${Number(r.score) || 0}<small> tšk.</small></span>
+      </div>`;
+    }).join('');
+  }
+
   // ---------- REVEAL ----------
   function renderReveal() {
     const rev = state.reveal || {};
     const q = state.question || {};
     const results = sortByScore(rev.results || []);
-    const rows = boardRows(results, { showDiff: false });
+    const rows = revealRows(results);
     const thumb = (q.images || [])[0] || '';
     els.views.reveal.innerHTML = `
       <div class="screen-board tv-board">
@@ -637,6 +652,7 @@
     state.paused = false; state.remainingMs = null; state.endsAt = null; state.startedAt = null;
     state.answeredIds = Object.keys(ans);
     state.currentAnswers = {};
+    state.autoNextAt = state.mode === 'auto' ? Date.now() + 15000 : null;
     fbAfterRevealAt = 0;
     fbPublish(true);
   }
@@ -655,6 +671,7 @@
     state.paused = false; state.remainingMs = null; state.answeredIds = []; state.currentAnswers = {};
     state.reveal = null; state.break = null; state.final = null;
     state.leaderboard = fbLeaderboard();
+    state.autoNextAt = null;
     state.serverNow = Date.now();
     fbAfterRevealAt = 0; fbAfterBreakAt = 0;
     fbPublish(true);
@@ -667,6 +684,7 @@
     state.reveal = null; state.break = null; state.question = null;
     state.paused = false; state.endsAt = null; state.startedAt = null; state.remainingMs = null;
     state.answeredIds = []; state.currentAnswers = {};
+    state.autoNextAt = null;
     fbPublish(true);
   }
   function fbAdvance() {
@@ -685,6 +703,7 @@
         state.reveal = null; state.question = null;
         state.paused = false; state.endsAt = null; state.startedAt = null; state.remainingMs = null;
         state.answeredIds = []; state.currentAnswers = {};
+        state.autoNextAt = state.mode === 'auto' ? Date.now() + 15000 : null;
         fbAfterBreakAt = 0;
         fbPublish(true);
       } else {
@@ -703,11 +722,19 @@
     if (state.phase === 'question') {
       if (!state.paused && GP.remainingMs(state) <= 0) fbReveal('time');
     } else if (state.phase === 'reveal') {
-      if (!fbAfterRevealAt) fbAfterRevealAt = Date.now() + 9000;
-      if (Date.now() >= fbAfterRevealAt) { fbAfterRevealAt = 0; fbAdvance(); }
+      if (state.mode === 'auto' && state.autoNextAt) {
+        if (GP.autoRemainingMs(state) <= 0) fbAdvance();
+      } else {
+        if (!fbAfterRevealAt) fbAfterRevealAt = Date.now() + 9000;
+        if (Date.now() >= fbAfterRevealAt) { fbAfterRevealAt = 0; fbAdvance(); }
+      }
     } else if (state.phase === 'break') {
-      if (!fbAfterBreakAt) fbAfterBreakAt = Date.now() + 15000;
-      if (Date.now() >= fbAfterBreakAt) { fbAfterBreakAt = 0; fbAdvance(); }
+      if (state.mode === 'auto' && state.autoNextAt) {
+        if (GP.autoRemainingMs(state) <= 0) fbAdvance();
+      } else {
+        if (!fbAfterBreakAt) fbAfterBreakAt = Date.now() + 15000;
+        if (Date.now() >= fbAfterBreakAt) { fbAfterBreakAt = 0; fbAdvance(); }
+      }
     }
   }
 
@@ -770,6 +797,10 @@
       els.timer.classList.toggle('paused', !!state.paused);
     } else {
       els.timer.classList.remove('on', 'danger', 'paused');
+    }
+    if ((state.phase === 'reveal' || state.phase === 'break') && state.mode === 'auto' && state.autoNextAt) {
+      const asec = Math.max(0, Math.ceil(GP.autoRemainingMs(state) / 1000));
+      els.stageChip.textContent = state.phase === 'reveal' ? `Kitas klausimas po ${asec} s` : `Tęsiama po ${asec} s`;
     }
     const pausedNow = !!state.paused && (state.phase === 'question' || state.phase === 'break');
     els.pause.classList.toggle('show', pausedNow);

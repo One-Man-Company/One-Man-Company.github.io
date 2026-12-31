@@ -18,6 +18,7 @@
     ctrlMiniBoard: $('ctrlMiniBoard'), ctrlActions: $('ctrlActions'), ctrlHint: $('ctrlHint'),
     qrModal: $('qrModal'), qrModalImage: $('qrModalImage'), qrModalCode: $('qrModalCode'), qrModalClose: $('qrModalClose'),
     durationBox: $('durationBox'), durationInput: $('durationInput'),
+    modeBox: $('modeBox'), modeNote: $('modeNote'),
     hostQrCard: $('hostQrCard'), hostQrImage: $('hostQrImage'), hostQrRoom: $('hostQrRoom'), hostQrTest: $('hostQrTest')
   };
 
@@ -73,7 +74,7 @@
   function blankHost() {
     return {
       hostId: GP.uuid(), room, rev: 0, phase: 'lobby', stage: 0, qIndex: 0,
-      durationMs: DURATION_MS,
+      durationMs: DURATION_MS, mode: 'manual', autoNextAt: null,
       question: null, startedAt: null, endsAt: null, serverNow: 0,
       paused: false, remainingMs: null, players: [], answeredIds: [],
       reveal: null, break: null, final: null, leaderboard: [], lastPoints: {}
@@ -91,6 +92,9 @@
     base.room = r;
     const merged = Object.assign(base, host, { room: r });
     merged.durationMs = clampDuration(merged.durationMs || (meta && meta.durationMs) || DURATION_MS);
+    merged.mode = merged.mode === 'auto' ? 'auto' : 'manual';
+    merged.autoNextAt = Number.isFinite(Number(merged.autoNextAt)) ? Number(merged.autoNextAt) : null;
+    if (merged.mode !== 'auto') merged.autoNextAt = null;
     merged.players = Array.isArray(merged.players) ? merged.players : [];
     merged.answeredIds = Array.isArray(merged.answeredIds) ? merged.answeredIds : [];
     merged.lastPoints = merged.lastPoints && typeof merged.lastPoints === 'object' ? merged.lastPoints : {};
@@ -161,6 +165,7 @@
     h.endsAt = h.startedAt + h.durationMs;
     h.paused = false;
     h.remainingMs = null;
+    h.autoNextAt = null;
     h.answeredIds = [];
     if (!answers[q.id]) answers[q.id] = {};
     h.reveal = null;
@@ -246,6 +251,7 @@
     h.endsAt = null;
     h.startedAt = null;
     h.answeredIds = Object.keys(ans);
+    h.autoNextAt = h.mode === 'auto' ? Date.now() + 15000 : null;
     bump();
     publishState();
     renderHost();
@@ -268,6 +274,7 @@
       }
     } else if (h.phase === 'break') {
       h.paused = !h.paused;
+      if (!h.paused && h.mode === 'auto') h.autoNextAt = Date.now() + 15000;
       bump(); publishState(); renderHost();
     }
   }
@@ -284,6 +291,7 @@
     h.endsAt = null;
     h.startedAt = null;
     h.remainingMs = null;
+    h.autoNextAt = null;
     bump(); publishState(); renderHost();
   }
 
@@ -310,6 +318,7 @@
         h.endsAt = null;
         h.startedAt = null;
         h.remainingMs = null;
+        h.autoNextAt = h.mode === 'auto' ? Date.now() + 15000 : null;
         bump(); publishState(); renderHost();
         return;
       }
@@ -360,8 +369,10 @@
     room = nr;
     T = GP.topics(room);
     const keepHostId = h.hostId;
+    const keepMode = h.mode;
     h = blankHost();
     h.hostId = keepHostId;
+    h.mode = keepMode === 'auto' ? 'auto' : 'manual';
     answers = {};
     hostReady = true;
     setupRoomUI();
@@ -513,7 +524,13 @@
       revealQuestion('time');
       return;
     }
+    if (h.mode === 'auto' && h.autoNextAt && !h.paused && (h.phase === 'reveal' || h.phase === 'break') && Date.now() >= h.autoNextAt) {
+      h.autoNextAt = null;
+      hostNext();
+      return;
+    }
     updateTimerUI();
+    updateAutoNextButton();
     // Public EMQX brokers do not persist retained messages, so re-broadcast the current
     // authoritative state periodically with the same rev. Clients skip DOM rebuilds
     // when the revision is unchanged; this makes late joins / refreshes instant.
@@ -523,10 +540,45 @@
     }
   }
 
+  function setMode(mode) {
+    if (!h) return;
+    const m = mode === 'auto' ? 'auto' : 'manual';
+    if (h.mode === m) { syncModeUI(true); return; }
+    h.mode = m;
+    if (m === 'auto' && (h.phase === 'reveal' || h.phase === 'break')) h.autoNextAt = Date.now() + 15000;
+    else if (m === 'manual') h.autoNextAt = null;
+    bump(); publishState(); renderHost();
+  }
+  function syncModeUI() {
+    if (!els.modeBox) return;
+    els.modeBox.querySelectorAll('[data-host-mode]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.hostMode === (h && h.mode === 'auto' ? 'auto' : 'manual'));
+      btn.setAttribute('aria-pressed', btn.classList.contains('active') ? 'true' : 'false');
+    });
+    if (els.modeNote) els.modeNote.textContent = (h && h.mode === 'auto')
+      ? 'Automatinis: rezultatų lentelė rodoma 15 s, tada kitas klausimas įsijungs pats'
+      : 'Rankinis: pats spaudi „Kitas klausimas“';
+  }
+  function updateAutoNextButton() {
+    if (!h || h.mode !== 'auto' || !h.autoNextAt || !(h.phase === 'reveal' || h.phase === 'break')) return;
+    const btn = els.ctrlActions && els.ctrlActions.querySelector('[data-action="next"]');
+    if (!btn) return;
+    const sec = Math.max(0, Math.ceil((h.autoNextAt - Date.now()) / 1000));
+    if (h.phase === 'reveal') {
+      const nextIndex = Number(h.qIndex) + 1;
+      if (nextIndex >= TOTAL) btn.textContent = `🏆 Rezultatai po ${sec} s (arba spausk dabar)`;
+      else if (nextIndex % PER_STAGE === 0) btn.textContent = `☕ Pertrauka po ${sec} s (arba spausk dabar)`;
+      else btn.textContent = `⏭ Kitas klausimas po ${sec} s (arba spausk dabar)`;
+    } else if (h.phase === 'break') {
+      btn.textContent = `▶ Tęsti po ${sec} s (arba spausk dabar)`;
+    }
+  }
+
   function renderHost() {
     if (!h) return;
     if (els.hostQrCard) els.hostQrCard.classList.toggle('hidden', h.phase !== 'lobby');
     updateTimerUI();
+    syncModeUI();
     syncDurationUI(false);
     const players = h.players || [];
     const phase = h.phase;
@@ -566,14 +618,18 @@
       }
       metricsAnswered = `${rev.answeredCount || 0}/${players.length}`;
       actions = `<button class="btn btn-primary btn-lg" data-action="next">Kitas klausimas →</button>`;
-      hint = `Kitas klausimas: <b>${Number(h.qIndex) + 1 + 1} / ${TOTAL}</b>. Paspausk, kai žaidėjai pamatys kainą ir lentelę.`;
+      hint = h.mode === 'auto'
+        ? `<b>Automatinis režimas.</b> Lentelė su spėjimais ir 3/2/1 taškais lieka 15 s, tada kitas klausimas įsijungs pats. Gali spausti anksčiau.`
+        : `Kitas klausimas: <b>${Number(h.qIndex) + 1 + 1} / ${TOTAL}</b>. Paspausk, kai žaidėjai pamatys kainą ir lentelę.`;
     } else if (phase === 'break') {
       const br = h.break || {};
       phaseLabel = 'PERTRAUKA';
       qnum = `po ${br.stageCompleted || 1} etapo`;
       questionHTML = `<div class="ctrl-empty">☕ <b>${br.stageCompleted || 1} etapas baigtas.</b> Diskusijų pertrauka prieš ${br.nextStage || 2} etapą (klausimai ${Number(br.nextQIndex) + 1}–${Math.min(TOTAL, Number(br.nextQIndex) + PER_STAGE)}).</div>`;
       actions = `<button class="btn btn-primary btn-lg" data-action="next">▶ Tęsti — ${br.nextStage || 2} etapas</button><button class="btn btn-ghost" data-action="pause">${h.paused ? '▶ Nuimti pauzę' : '⏸ Pauzė'}</button>`;
-      hint = `<b>Pertrauka skirta pailsėti ir pasikalbėti.</b> Ekrane rodoma tarpinė lentelė. Kai būsite pasiruošę, spausk „Tęsti“. Pauzė dar labiau sustabdys ekraną.`;
+      hint = h.mode === 'auto'
+        ? `<b>Automatinis režimas.</b> Pertrauka ekrane lieka 15 s, tada pats įsijungs ${br.nextStage || 2} etapas. Gali spausti „Tęsti“ anksčiau.`
+        : `<b>Pertrauka skirta pailsėti ir pasikalbėti.</b> Ekrane rodoma tarpinė lentelė. Kai būsite pasiruošę, spausk „Tęsti“. Pauzė dar labiau sustabdys ekraną.`;
     } else if (phase === 'final') {
       const fin = h.final || {};
       const lb = fin.leaderboard || h.leaderboard || [];
@@ -608,9 +664,9 @@
     // mini leaderboard
     const board = currentBoardForHost();
     if (board.length && (phase === 'reveal' || phase === 'break' || phase === 'final')) {
-      els.ctrlMiniBoard.innerHTML = board.slice(0, 4).map((r, i) => `
-        <div class="ctrl-mini-row"><span class="pos">${i + 1}</span><span class="nm">${esc(r.name)}</span><span class="sc">${Number(r.score) || 0} tšk.</span></div>`).join('')
-        + (board.length > 4 ? `<div class="ctrl-empty" style="font-size:10px;padding:2px 0">…ir dar ${board.length - 4}</div>` : '');
+      els.ctrlMiniBoard.innerHTML = board.slice(0, 5).map((r, i) => `
+        <div class="ctrl-mini-row"><span class="pos">${i + 1}</span><span class="nm">${esc(r.name)}${phase === 'reveal' ? `<small> · ${r.answered && r.guessCents != null ? 'spėjo ' + GP.formatEUR(r.guessCents) : 'neatsakė'}${(Number(r.lastPoints) || 0) > 0 ? ' · +' + r.lastPoints : ''}</small>` : ''}</span><span class="sc">${Number(r.score) || 0} tšk.</span></div>`).join('')
+        + (board.length > 5 ? `<div class="ctrl-empty" style="font-size:10px;padding:2px 0">…ir dar ${board.length - 5}</div>` : '');
     } else {
       els.ctrlMiniBoard.innerHTML = '';
     }
@@ -727,6 +783,12 @@
     els.durationInput.addEventListener('change', commitDurationInput);
     els.durationInput.addEventListener('blur', commitDurationInput);
     els.durationInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); els.durationInput.blur(); } });
+  }
+  if (els.modeBox) {
+    els.modeBox.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-host-mode]');
+      if (btn) setMode(btn.dataset.hostMode);
+    });
   }
   if (els.durationBox) {
     els.durationBox.addEventListener('click', (e) => {

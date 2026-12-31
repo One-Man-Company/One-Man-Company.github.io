@@ -1492,6 +1492,28 @@ img { max-width: 100%; }
   .screen-body .final-row .f-score { font-size: 14px; }
 }
 
+.mode-row { display: flex; gap: 6px; }
+.mode-btn { flex: 1 1 0; font-size: 12px; letter-spacing: .02em; padding: 9px 6px; }
+.mode-btn.active { background: var(--gold); color: #1a1404; border-color: var(--gold); box-shadow: 0 3px 0 #a97712; }
+.duration-box.mode-box .duration-head { margin-bottom: 7px; }
+
+/* reveal table: submitted guesses + 3/2/1 points per player */
+.screen-body #viewReveal .tv-board .reveal-row { grid-template-columns: auto minmax(0, 1fr) auto !important; align-items: center; }
+.screen-body #viewReveal .reveal-row .lb-info { min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+.screen-body #viewReveal .reveal-row .lb-sub {
+  display: flex !important; align-items: center; gap: .4em; flex-wrap: wrap; margin-top: .14em;
+  font-size: max(10px, calc(var(--board-fs, 42px) * .42)); line-height: 1.12; color: #cfd3e6; font-weight: 700;
+}
+.screen-body #viewReveal .reveal-row .lb-sub b { color: var(--ink); font-weight: 900; }
+.screen-body #viewReveal .reveal-row .lb-gain {
+  display: inline-flex !important; align-items: center; font-size: .9em; padding: .08em .36em; border-radius: .35em; line-height: 1.2;
+}
+.screen-body #viewReveal .reveal-row .lb-gain.g3 { background: var(--gold); color: #1a1404; }
+.screen-body #viewReveal .reveal-row .lb-gain.g2 { background: #dbe1f0; color: #171d2c; }
+.screen-body #viewReveal .reveal-row .lb-gain.g1 { background: #e8a177; color: #251206; }
+.screen-body #viewReveal .tv-board-list.board-grid .reveal-row .lb-sub { display: flex !important; }
+.screen-body #viewReveal .tv-board-list.board-grid .reveal-row .lb-gain { display: inline-flex !important; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }

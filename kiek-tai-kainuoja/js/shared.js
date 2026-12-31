@@ -125,7 +125,16 @@
     } else {
       state._localEndsAt = 0;
     }
+    if (state.autoNextAt) {
+      state._localAutoAt = Date.now() + Math.max(0, Number(state.autoNextAt) - (Number(state.serverNow) || Date.now()));
+    } else {
+      state._localAutoAt = 0;
+    }
     return state;
+  };
+  GP.autoRemainingMs = function (state) {
+    if (!state || !state._localAutoAt) return 0;
+    return Math.max(0, state._localAutoAt - Date.now());
   };
 
   GP.remainingMs = function (state) {
