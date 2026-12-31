@@ -40,6 +40,7 @@
   let hostConnected = false;
   let awaitingAdopt = false;
   let adoptBest = null;
+  let endingGame = false;
   let adoptTimer = null;
   let hostReady = false;
   let h = null;
@@ -318,6 +319,7 @@
   function endGame() {
     if (!h) return;
     if (!window.confirm('Baigti žaidimą ir išjungti rezultatų lentelę ekrane?')) return;
+    endingGame = true;
     const oldRoom = room;
     const payload = JSON.parse(JSON.stringify(h));
     payload.phase = 'ended';
@@ -325,18 +327,22 @@
     payload.leaderboard = [];
     payload.rev = (h.rev || 0) + 1;
     payload.serverNow = Date.now();
-    if (client && T) {
+    const sendEnded = () => {
+      if (!client || !T || !endingGame) return;
       try {
         GP.publishJSON(client, T.state, payload, { qos: 0, retain: true });
         GP.publishJSON(client, GP.DISCOVERY_TOPIC, { room: '', hostId: h.hostId, phase: 'ended', ts: Date.now() });
       } catch (e) {}
-    }
+    };
+    sendEnded();
+    setTimeout(sendEnded, 220);
+    setTimeout(sendEnded, 480);
     try { GP.localSet(savedKey(oldRoom), ''); } catch (e) {}
     sessionRemove(AUTH_KEY); try { GP.localRemove(LOCAL_AUTH); } catch (e) {}
     setTimeout(() => {
       if (client) { try { client.end(true); } catch (e) {} }
       location.href = 'about.html';
-    }, 350);
+    }, 850);
   }
 
   function startNewGame() {
@@ -405,7 +411,7 @@
       onError(err) { hostConnected = false; updateHostLive(); console.warn('MQTT', err && err.message); }
     });
     client.on('message', (topic, payload) => {
-      if (!hostReady || !h || !T) return;
+      if (endingGame || !hostReady || !h || !T) return;
       let data = null;
       try { data = JSON.parse(payload.toString()); } catch (e) { return; }
       if (!data) return;
@@ -526,7 +532,7 @@
   }
 
   function hostTick() {
-    if (!hostReady || !h) return;
+    if (endingGame || !hostReady || !h) return;
     if (h.phase === 'question' && !h.paused && h.endsAt && Date.now() >= h.endsAt) {
       revealQuestion('time');
       return;

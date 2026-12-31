@@ -767,7 +767,7 @@
       if (els.root) els.root.classList.add('is-lobby');
       stopFireworks(); fireworksKey = '';
       headerForPhase();
-      showWait('ŽAIDIMAS BAIGTAS', 'Naują žaidimą pradės organizatorius — nuskenuok QR');
+      showWait('LAUKIAMA ORGANIZATORIAUS', 'Nuskenuok QR kodu ir atidaryk valdymą telefone');
       updateFrame();
       return;
     }
