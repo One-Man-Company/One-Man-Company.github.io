@@ -19,7 +19,7 @@
     qrModal: $('qrModal'), qrModalImage: $('qrModalImage'), qrModalCode: $('qrModalCode'), qrModalClose: $('qrModalClose'),
     durationBox: $('durationBox'), durationInput: $('durationInput'),
     modeBox: $('modeBox'), modeNote: $('modeNote'),
-    countBox: $('countBox'), countInput: $('countInput'),
+    countBox: $('countBox'), countInput: $('countInput'), statusEndBtn: $('statusEndBtn'),
     hostQrCard: $('hostQrCard'), hostQrImage: $('hostQrImage'), hostQrRoom: $('hostQrRoom'), hostQrTest: $('hostQrTest')
   };
 
@@ -611,6 +611,7 @@
     syncCountUI(false);
     syncDurationUI(false);
     if (els.countBox) els.countBox.classList.toggle('hidden', h.phase !== 'lobby');
+    if (els.statusEndBtn) els.statusEndBtn.classList.toggle('hidden', h.phase === 'lobby' || h.phase === 'ended');
     const players = h.players || [];
     const phase = h.phase;
     const q = h.question;
@@ -830,6 +831,7 @@
       else if (set) setDurationSec(Number(set.dataset.durationSet));
     });
   }
+  if (els.statusEndBtn) els.statusEndBtn.addEventListener('click', () => endGame());
   els.ctrlActions.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-action]');
     if (!btn || btn.disabled) return;
