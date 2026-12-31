@@ -15,7 +15,8 @@
     ctrlTimerBox: $('ctrlTimerBox'), ctrlTimer: $('ctrlTimer'), ctrlPlayers: $('ctrlPlayers'), ctrlAnswered: $('ctrlAnswered'),
     ctrlMiniBoard: $('ctrlMiniBoard'), ctrlActions: $('ctrlActions'), ctrlHint: $('ctrlHint'),
     qrModal: $('qrModal'), qrModalImage: $('qrModalImage'), qrModalCode: $('qrModalCode'), qrModalClose: $('qrModalClose'),
-    durationBox: $('durationBox'), durationInput: $('durationInput')
+    durationBox: $('durationBox'), durationInput: $('durationInput'),
+    hostQrCard: $('hostQrCard'), hostQrImage: $('hostQrImage'), hostQrRoom: $('hostQrRoom')
   };
 
   const DURATION_MS = 30000;
@@ -461,6 +462,7 @@
 
   function renderHost() {
     if (!h) return;
+    if (els.hostQrCard) els.hostQrCard.classList.toggle('hidden', h.phase !== 'lobby');
     updateTimerUI();
     syncDurationUI(false);
     const players = h.players || [];
@@ -568,6 +570,9 @@
     els.qrModalCode.textContent = room;
     els.qrModalImage.innerHTML = '';
     const purl = GP.playerUrl(room);
+    const qr = GP.makeQR(purl);
+    if (els.hostQrRoom) els.hostQrRoom.textContent = room;
+    if (els.hostQrImage) els.hostQrImage.innerHTML = qr || '<span style="font-size:11px;padding:6px;color:#333;display:block">QR</span>';
     const surl = GP.screenUrl(room);
     els.openScreenLink.href = surl;
     els.screenLinkSmall.href = surl;
