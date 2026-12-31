@@ -6,6 +6,7 @@
   const esc = GP.escapeHTML;
 
   const els = {
+    root: $('screenRoot'),
     live: $('screenLive'), room: $('screenRoom'), stageChip: $('screenStageChip'),
     timer: $('screenTimer'), timerNum: $('screenTimerNum'),
     views: { lobby: $('viewLobby'), question: $('viewQuestion'), reveal: $('viewReveal'), break: $('viewBreak'), final: $('viewFinal') },
@@ -68,6 +69,7 @@
     lobbyShellRoom = null; qrCache = ''; hasStateOnce = false;
     els.room.innerHTML = 'Kambarys <b>' + esc(room) + '</b>';
     setView(null);
+    if (els.root) els.root.classList.add('is-lobby');
     els.timer.classList.remove('on', 'danger', 'paused');
     els.pause.classList.remove('show');
     showWait('LAUKIAMA ORGANIZATORIAUS', 'Ekranas prisijungs automatiškai, kai organizatorius paleis žaidimą…');
@@ -121,6 +123,12 @@
     return '';
   }
 
+  function sortByScore(list) {
+    return (list || []).slice().sort((a, b) =>
+      (Number(b.score) || 0) - (Number(a.score) || 0) ||
+      String(a.name || '').localeCompare(String(b.name || ''), 'lt'));
+  }
+
   // ---------- LOBBY ----------
   function renderLobby() {
     const players = state.players || [];
@@ -129,41 +137,29 @@
       const url = GP.playerUrl(room);
       qrCache = GP.makeQR(url);
       els.views.lobby.innerHTML = `
-        <div class="lobby-copy">
-          <span class="kicker">Prisijunk dabar · tereikia tik vardo</span>
-          <h1>KIEK TAI <span class="gold">KAINUOJA</span>?!</h1>
-          <p class="lobby-lead" id="lobbyLead"></p>
-          <div class="lobby-rules">
-            <div class="rule-card"><b id="lobbyTimeRule"></b><span>vienam daiktui</span></div>
-            <div class="rule-card"><b>3 · 2 · 1</b><span>arčiausias · antras · trečias</span></div>
-            <div class="rule-card"><b>5 × 20</b><span>etapai ir pertraukos</span></div>
+        <div class="tv-lobby">
+          <div class="tv-qr">
+            <div class="qr-card">
+              <div class="qr-caption">NUSKENUOK IR PRISIJUNK</div>
+              <div class="qr-image">${qrCache || '<div style="padding:30px;color:#333">QR kodas kraunasi…</div>'}</div>
+              <div class="qr-code">${esc(room)}</div>
+            </div>
           </div>
-          <div class="lobby-players-head"><b>Žaidėjai</b><span id="lobbyCount"></span></div>
-          <div class="lobby-players" id="lobbyPlayers"></div>
-          <div class="lobby-joinline">Kambario kodas <b>${esc(room)}</b> · Prisijungti: nuskenuok QR arba eik į <b>play.html</b></div>
-        </div>
-        <div class="qr-panel">
-          <div class="qr-card">
-            <div class="qr-caption">Nuskenuok ir prisijunk</div>
-            <div class="qr-image">${qrCache || '<div style="padding:30px;color:#333">QR kodas kraunasi…</div>'}</div>
-            <div class="qr-code">${esc(room)}</div>
+          <div class="tv-roster">
+            <div class="tv-roster-head"><span>PRISIJUNGĘ</span><b id="lobbyCount">0</b></div>
+            <div class="tv-player-list" id="lobbyPlayers"></div>
           </div>
-          <div class="qr-hint">Telefonu nuskenuok QR kodą ir įvesk <b>tik savo vardą</b>.<br>Organizatorius paleis žaidimą, kai susirinksite.</div>
         </div>`;
     }
+    preloadIndexRange(0, 3);
     const countEl = $('lobbyCount');
     const listEl = $('lobbyPlayers');
-    const sec = GP.durationSec(state);
-    const leadEl = $('lobbyLead');
-    if (leadEl) leadEl.textContent = `100 neįtikėtinų daiktų iš Lietuvos parduotuvių. Pamatysi daiktą, jo gamintoją ir pardavėją — per ${sec} sekundžių spėk, kiek jis kainuoja.`;
-    const timeRuleEl = $('lobbyTimeRule');
-    if (timeRuleEl) timeRuleEl.textContent = sec + ' s';
-    preloadIndexRange(0, 3);
-    if (countEl) countEl.textContent = players.length + (players.length === 1 ? ' prisijungęs' : ' prisijungę');
+    if (countEl) countEl.textContent = String(players.length);
     if (listEl) {
+      listEl.className = 'tv-player-list' + (players.length > 12 ? ' cols-2' : '') + (players.length > 24 ? ' dense' : '');
       listEl.innerHTML = players.length
-        ? players.map(p => `<span class="player-pill"><span class="dot" style="background:${GP.avatarColor(p.name)}">${esc(GP.initials(p.name))}</span>${esc(p.name)}</span>`).join('')
-        : '<span class="lobby-empty">Dar niekas neprisijungė — parodyk QR kodą žaidėjams.</span>';
+        ? players.map(p => `<div class="tv-player"><span class="dot" style="background:${GP.avatarColor(p.name)}">${esc(GP.initials(p.name))}</span><span class="tv-player-name">${esc(p.name)}</span></div>`).join('')
+        : '<div class="tv-empty">Laukiame pirmo žaidėjo…</div>';
     }
   }
 
@@ -171,32 +167,29 @@
   function buildQuestionView() {
     const q = state.question;
     const imgs = (q.images || []).slice(0, 2);
-    const dots = Array.from({ length: 20 }, (_, i) => {
-      const inS = Number(q.inStage) || 1;
-      const cls = i + 1 < inS ? 'done' : i + 1 === inS ? 'now' : '';
-      return `<span class="${cls}"></span>`;
-    }).join('');
     els.views.question.innerHTML = `
-      <div class="screen-media">
-        <div class="media-board ${imgs.length > 1 ? 'two' : 'one'}">
-          ${imgs.map(src => `<img src="${esc(src)}" alt="${esc(q.name)}" draggable="false">`).join('')}
+      <div class="screen-board tv-board">
+        <div class="board-head">
+          <h2>TAŠKAI</h2>
+          <span class="chip chip-gold">${q.n} / 100</span>
         </div>
+        <div class="board-list tv-board-list" id="screenBoardList"></div>
       </div>
-      <div class="screen-question-info">
-        <div class="q-kicker-row">
-          <span class="chip chip-gold">Klausimas ${q.n} / 100</span>
-          <span class="chip">${Number(state.stage) + 1} etapas</span>
-          <span class="chip chip-blue" id="screenTimeChip">${GP.durationSec(state)} sek.</span>
+      <div class="screen-question-main">
+        <div class="screen-media">
+          <div class="media-board ${imgs.length > 1 ? 'two' : 'one'}">
+            ${imgs.map(src => `<img src="${esc(src)}" alt="${esc(q.name)}" draggable="false" loading="eager" decoding="async" fetchpriority="high">`).join('')}
+          </div>
         </div>
-        <h1 class="q-title">${esc(q.name)}</h1>
-        <div class="q-facts">
-          <div class="q-fact maker"><span class="lbl">Gamintojas</span><span class="val">${esc(q.manufacturer)}</span></div>
-          <div class="q-fact"><span class="lbl">Pardavėjas</span><span class="val">${esc(q.seller)}</span></div>
-        </div>
-        <div class="q-prompt"><span class="prompt-icon">€</span><span>Kiek tai kainuoja? Spėkite telefonu — kuo arčiau, tuo daugiau taškų!</span></div>
-        <div class="q-progress-row">
-          <div class="answered-counter" id="screenAnswered"></div>
-          <div class="q-dots" aria-hidden="true">${dots}</div>
+        <div class="screen-question-info">
+          <h1 class="q-title">${esc(q.name)}</h1>
+          <div class="q-facts">
+            <div class="q-fact maker"><span class="lbl">Gamintojas</span><span class="val">${esc(q.manufacturer)}</span></div>
+            <div class="q-fact seller"><span class="lbl">Pardavėjas</span><span class="val">${esc(q.seller)}</span></div>
+          </div>
+          <div class="q-progress-row">
+            <div class="answered-counter" id="screenAnswered"></div>
+          </div>
         </div>
       </div>`;
   }
@@ -204,13 +197,20 @@
   function updateQuestionDynamics() {
     if (!state || state.phase !== 'question') return;
     const ans = $('screenAnswered');
-    if (!ans) return;
-    const answered = (state.answeredIds || []).length;
-    const total = (state.players || []).length;
-    if (!total) ans.innerHTML = 'Dar nėra prisijungusių žaidėjų';
-    else ans.innerHTML = `Atsakė <b>${answered}</b> / ${total}`;
-    const timeChip = $('screenTimeChip');
-    if (timeChip) timeChip.textContent = GP.durationSec(state) + ' sek.';
+    if (ans) {
+      const answered = (state.answeredIds || []).length;
+      const total = (state.players || []).length;
+      if (!total) ans.innerHTML = 'Dar niekas neprisijungė';
+      else ans.innerHTML = `Atsakė <b>${answered}</b> / ${total}`;
+    }
+    const board = $('screenBoardList');
+    if (board) {
+      const desk = sortByScore(state.players || []);
+      board.className = 'board-list tv-board-list' + (desk.length > 10 ? ' cols-2' : '') + (desk.length > 20 ? ' dense' : '');
+      board.innerHTML = desk.length
+        ? boardRows(desk, { hideGain: true })
+        : '<div class="tv-empty">Laukiame žaidėjų…</div>';
+    }
   }
 
   function renderQuestion() {
@@ -231,41 +231,35 @@
   function renderReveal() {
     const rev = state.reveal || {};
     const q = state.question || {};
-    const results = rev.results || [];
+    const results = sortByScore(rev.results || []);
     const cols = listCols(results.length);
     const rows = boardRows(results, { showDiff: false });
+    const thumb = (q.images || [])[0] || '';
     els.views.reveal.innerHTML = `
-      <div class="screen-board">
+      <div class="screen-board tv-board">
         <div class="board-head">
-          <h2>REZULTATAI</h2>
+          <h2>TAŠKAI</h2>
           <span class="chip chip-gold">${Number(state.qIndex) + 1} / 100</span>
         </div>
-        <div class="board-legend">
-          <span class="legend-dot"><i>+3</i> arčiausias</span>
-          <span class="legend-dot"><i>+2</i> antras</span>
-          <span class="legend-dot"><i>+1</i> trečias</span>
-          <span class="legend-dot"><i>Σ</i> viso taškų</span>
-        </div>
-        <div class="board-list${cols}${results.length > 10 ? ' show-sub' : ''}">${rows || '<div class="ctrl-empty">Nėra rezultatų.</div>'}</div>
+        <div class="board-list tv-board-list${cols}${results.length > 10 ? ' show-sub' : ''}">${rows || '<div class="tv-empty">Nėra rezultatų.</div>'}</div>
       </div>
       <div class="reveal-panel">
         <div class="price-banner">
+          ${thumb ? `<div class="pb-thumb"><img src="${esc(thumb)}" alt="${esc(rev.name || q.name || '')}" loading="eager" decoding="async" fetchpriority="high"></div>` : ''}
           <div class="pb-left">
-            <span class="pb-label">Tikroji kaina</span>
+            <span class="pb-label">TIKROJI KAINA</span>
             <span class="pb-prod">${esc(rev.name || q.name || '')}</span>
+            <span class="pb-meta">Gamintojas: ${esc(q.manufacturer || '—')} · Pardavėjas: ${esc(q.seller || '—')}</span>
           </div>
           <div class="pb-price">${GP.formatEUR(rev.priceCents)}</div>
         </div>
         <div class="reveal-proof-wrap">
           <div class="proof-frame">
-            <img src="${esc(rev.proof || '')}" alt="Pigu.lt kainos ekrano nuotrauka: ${esc(rev.name || q.name || '')}" loading="eager" decoding="async" fetchpriority="high">
+            <img src="${esc(rev.proof || '')}" alt="Kainos ekrano nuotrauka: ${esc(rev.name || q.name || '')}" loading="eager" decoding="async" fetchpriority="high">
           </div>
           <div class="proof-strip">
-            <div class="ps-left">
-              <span class="ps-title">${esc(rev.sourceTitle || rev.name || q.name || '')}</span>
-              <span class="ps-sub">Gamintojas: ${esc(q.manufacturer || '—')} · Pardavėjas: ${esc(q.seller || '—')} · Kaina patikrinta 2026-12-30</span>
-            </div>
-            <a href="${esc(rev.sourceUrl || '#')}" target="_blank" rel="noopener">Pirkti / šaltinis ↗</a>
+            <span class="ps-sub">Pardavėjas: <b>${esc(q.seller || '—')}</b> · ${esc(rev.sourceName || '')}</span>
+            <a href="${esc(rev.sourceUrl || '#')}" target="_blank" rel="noopener">Šaltinis ↗</a>
           </div>
         </div>
       </div>`;
@@ -355,6 +349,7 @@
     if (!state) return;
     const phase = state.phase;
     setView(phase);
+    if (els.root) els.root.classList.toggle('is-lobby', phase === 'lobby');
     headerForPhase();
     switch (phase) {
       case 'lobby': renderedQid = null; renderLobby(); break;

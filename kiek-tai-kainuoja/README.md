@@ -9,4 +9,4 @@ Public-party price-guessing quiz. Projector screen: `screen.html?room=CODE`; pla
 
 ## TV / projector
 
-Open `screen.html` with no query string on the TV. It needs no keyboard or mouse and no clicks: it automatically finds the organiser's active room (via the MQTT directory topic), shows the QR, and follows the organiser through questions/reveal/breaks and even a new-game room.
+Open the site root (`index.html` / `/kiek-tai-kainuoja/`) on the TV. It immediately redirects to `screen.html` in zero-input TV mode: no keyboard, mouse or clicks. It automatically finds the organiser's active room, shows a huge QR + connected players, then follows questions/reveal/breaks and even a new-game room. The classic info/landing page lives at `about.html`.

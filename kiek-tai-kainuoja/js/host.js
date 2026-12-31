@@ -641,7 +641,7 @@
   els.logoutBtn.addEventListener('click', () => {
     sessionRemove(AUTH_KEY);
     if (client) { try { client.end(true); } catch (e) {} }
-    location.href = 'index.html';
+    location.href = 'about.html';
   });
 
   // ---------- UI actions ----------

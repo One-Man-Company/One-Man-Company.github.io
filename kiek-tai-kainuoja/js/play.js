@@ -1,7 +1,7 @@
 (function () {
   const params = new URLSearchParams(location.search);
   const room = GP.cleanRoom(params.get('room') || '');
-  if (room.length !== 4) { location.replace('index.html'); return; }
+  if (room.length !== 4) { location.replace('about.html'); return; }
   const T = GP.topics(room);
 
   const $ = (id) => document.getElementById(id);
