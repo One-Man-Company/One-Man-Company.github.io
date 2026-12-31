@@ -132,6 +132,8 @@
     if (!listEl) return;
     if (!count) {
       listEl.style.gridTemplateColumns = '';
+      listEl.style.gridAutoRows = '';
+      listEl.style.alignContent = '';
       listEl.style.removeProperty('--row-fs');
       return;
     }
@@ -140,13 +142,22 @@
     const H = listEl.clientHeight || Math.max(320, window.innerHeight * 0.72);
     const W = listEl.clientWidth || 900;
     const rows = Math.ceil(count / cols);
-    const rowH = Math.max(16, (H - gap * (rows - 1)) / rows);
+    const availRow = Math.max(16, (H - gap * (rows - 1)) / rows);
+    // Big chunky buttons for 1–4 players; shrink progressively as more people join.
+    let maxRow = 140, maxFs = 44;
+    if (count === 1) { maxRow = 230; maxFs = 84; }
+    else if (count === 2) { maxRow = 200; maxFs = 70; }
+    else if (count <= 4) { maxRow = 170; maxFs = 58; }
+    else if (count <= 8) { maxRow = 140; maxFs = 50; }
+    const rowH = Math.min(maxRow, availRow);
     const names = Array.from(listEl.querySelectorAll('.tv-player-name'));
     const maxLen = Math.max(4, ...names.map(n => (n.textContent || '').length));
     const perCol = Math.max(120, (W - gap * (cols - 1)) / cols - 80);
     const widthCap = (perCol / maxLen) * 1.45;
-    const fs = Math.max(10, Math.min(48, rowH * 0.48, widthCap));
+    const fs = Math.max(10, Math.min(maxFs, rowH * 0.5, widthCap));
     listEl.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+    listEl.style.gridAutoRows = rowH.toFixed(1) + 'px';
+    listEl.style.alignContent = 'center';
     listEl.style.setProperty('--row-fs', fs.toFixed(1) + 'px');
     listEl.style.setProperty('--row-gap', gap + 'px');
   }
@@ -211,7 +222,7 @@
     if (listEl) {
       listEl.className = 'tv-player-list';
       listEl.innerHTML = players.length
-        ? players.map(p => `<div class="tv-player"><span class="dot" style="background:${GP.avatarColor(p.name)}">${esc(GP.initials(p.name))}</span><span class="tv-player-name">${esc(p.name)}</span></div>`).join('')
+        ? players.map(p => `<div class="tv-player" style="--accent:${GP.avatarColor(p.name)}"><span class="dot" style="background:${GP.avatarColor(p.name)}">${esc(GP.initials(p.name))}</span><span class="tv-player-name">${esc(p.name)}</span></div>`).join('')
         : '<div class="tv-empty">Laukiame pirmo žaidėjo…</div>';
       fitRoster(listEl, players.length);
     }
