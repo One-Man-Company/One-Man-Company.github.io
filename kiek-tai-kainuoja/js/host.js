@@ -16,7 +16,7 @@
     ctrlMiniBoard: $('ctrlMiniBoard'), ctrlActions: $('ctrlActions'), ctrlHint: $('ctrlHint'),
     qrModal: $('qrModal'), qrModalImage: $('qrModalImage'), qrModalCode: $('qrModalCode'), qrModalClose: $('qrModalClose'),
     durationBox: $('durationBox'), durationInput: $('durationInput'),
-    hostQrCard: $('hostQrCard'), hostQrImage: $('hostQrImage'), hostQrRoom: $('hostQrRoom')
+    hostQrCard: $('hostQrCard'), hostQrImage: $('hostQrImage'), hostQrRoom: $('hostQrRoom'), hostQrTest: $('hostQrTest')
   };
 
   const DURATION_MS = 30000;
@@ -573,6 +573,7 @@
     const qr = GP.makeQR(purl);
     if (els.hostQrRoom) els.hostQrRoom.textContent = room;
     if (els.hostQrImage) els.hostQrImage.innerHTML = qr || '<span style="font-size:11px;padding:6px;color:#333;display:block">QR</span>';
+    if (els.hostQrTest) els.hostQrTest.href = purl;
     const surl = GP.screenUrl(room);
     els.openScreenLink.href = surl;
     els.screenLinkSmall.href = surl;
