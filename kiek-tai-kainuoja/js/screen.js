@@ -18,8 +18,11 @@
   };
 
   if (els.waitQr) {
-    const hostUrl = new URL('host.html', location.href).href;
-    els.waitQr.innerHTML = GP.makeQR(hostUrl) || '<div style="padding:20px;color:#333">QR</div>';
+    const hostUrl = new URL('host.html', location.href);
+    hostUrl.searchParams.set('new', '1');
+    hostUrl.searchParams.set('v', String(Date.now()));
+    const hostUrlStr = hostUrl.href;
+    els.waitQr.innerHTML = GP.makeQR(hostUrlStr) || '<div style="padding:20px;color:#333">QR</div>';
   }
 
   els.room.innerHTML = room.length === 4 ? 'Kambarys <b>' + esc(room) + '</b>' : 'Kambarys <b>—</b>';

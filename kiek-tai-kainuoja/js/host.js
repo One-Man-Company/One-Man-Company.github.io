@@ -41,6 +41,7 @@
   let awaitingAdopt = false;
   let adoptBest = null;
   let endingGame = false;
+  const FRESH_START = new URLSearchParams(location.search).has('new');
   let lastLocalAdopt = 0;
   let adoptTimer = null;
   let hostReady = false;
@@ -752,9 +753,9 @@
     els.hostApp.style.display = 'block';
     const qs = new URLSearchParams(location.search);
     let wanted = GP.cleanRoom(qs.get('room') || '');
-    if (!wanted) wanted = GP.cleanRoom(GP.localGet(LAST_ROOM, '') || '');
+    if (!wanted && !FRESH_START) wanted = GP.cleanRoom(GP.localGet(LAST_ROOM, '') || '');
     let restored = null;
-    if (wanted.length === 4) restored = loadSaved(wanted);
+    if (!FRESH_START && wanted.length === 4) restored = loadSaved(wanted);
     if (restored) {
       room = wanted;
       T = GP.topics(room);
@@ -906,7 +907,8 @@
         dataLoaded = questions.length > 0;
         if (!meta) meta = { durationMs: DURATION_MS };
       }
-      if ((sessionGet(AUTH_KEY) === '1' || GP.localGet(LOCAL_AUTH, '') === '1') && !entered) { entered = true; enterApp(); }
+      if (FRESH_START) { sessionRemove(AUTH_KEY); try { GP.localRemove(LOCAL_AUTH); } catch (e) {} els.loginView.style.display = ''; els.hostApp.style.display = 'none'; els.pwInput.focus(); }
+      else if ((sessionGet(AUTH_KEY) === '1' || GP.localGet(LOCAL_AUTH, '') === '1') && !entered) { entered = true; enterApp(); }
     })
     .catch(err => {
       els.pwError.textContent = 'Nepavyko įkelti klausimų duomenų. Patikrink internetą ir perkrauk puslapį.';

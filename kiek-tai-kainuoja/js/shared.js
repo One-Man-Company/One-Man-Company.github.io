@@ -54,13 +54,13 @@
 
   GP.playerUrl = function (room) {
     const u = new URL('play.html', location.href);
-    u.search = '?room=' + encodeURIComponent(GP.cleanRoom(room));
+    u.search = '?room=' + encodeURIComponent(GP.cleanRoom(room)) + '&v=' + Date.now();
     u.hash = '';
     return u.href;
   };
   GP.screenUrl = function (room) {
     const u = new URL('screen.html', location.href);
-    u.search = '?room=' + encodeURIComponent(GP.cleanRoom(room));
+    u.search = '?room=' + encodeURIComponent(GP.cleanRoom(room)) + '&v=' + Date.now();
     u.hash = '';
     return u.href;
   };
