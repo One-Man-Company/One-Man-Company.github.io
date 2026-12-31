@@ -10,7 +10,8 @@
   GP.TOTAL = 100;
   GP.TOPIC_ROOT = 'onemancompany/kiek-tai-kainuoja/v1';
   GP.DISCOVERY_TOPIC = GP.TOPIC_ROOT + '/_directory';
-  GP.BROKER = 'wss://broker.emqx.io:8084/mqtt';
+  GP.BROKER = 'wss://broker.hivemq.com:8884/mqtt';
+  GP.BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
 
   GP.topics = function (room) {
     const base = GP.TOPIC_ROOT + '/' + String(room || '').toUpperCase();
@@ -167,22 +168,93 @@
 
   GP.connectMQTT = function (clientId, handlers) {
     if (typeof mqtt === 'undefined') throw new Error('MQTT biblioteka neįkelta');
-    const client = mqtt.connect(GP.BROKER, {
-      clientId: clientId,
-      clean: true,
-      reconnectPeriod: 1800,
-      connectTimeout: 12000,
-      keepalive: 25,
-      protocolVersion: 4
+    const subs = new Map();
+    const listeners = {};
+    const seen = new Map();
+    let reconnectEmitted = 0;
+    function emit(ev, ...args) {
+      (listeners[ev] || []).slice().forEach(fn => { try { fn(...args); } catch (e) {} });
+    }
+    const wrapper = {
+      connected: false,
+      on(ev, fn) { (listeners[ev] || (listeners[ev] = [])).push(fn); return wrapper; },
+      subscribe(topics, opts) {
+        const arr = Array.isArray(topics) ? topics : [topics];
+        const o = opts || { qos: 0 };
+        arr.forEach(t => subs.set(t, o));
+        children.forEach(c => { if (c._isConn) { try { c.subscribe(arr, o); } catch (e) {} } });
+      },
+      unsubscribe(topics, opts) {
+        const arr = Array.isArray(topics) ? topics : [topics];
+        arr.forEach(t => subs.delete(t));
+        children.forEach(c => { if (c._isConn) { try { c.unsubscribe(arr, opts || {}); } catch (e) {} } });
+      },
+      publish(topic, payload, opts) {
+        const o = opts || { qos: 0 };
+        children.forEach(c => { if (c._isConn) { try { c.publish(topic, payload, o); } catch (e) {} } });
+      },
+      end(force) {
+        children.forEach(c => { try { c.end(force !== false); } catch (e) {} });
+      }
+    };
+    const brokerList = (GP.BROKERS && GP.BROKERS.length) ? GP.BROKERS : [GP.BROKER];
+    const children = brokerList.map((url, idx) => {
+      const c = mqtt.connect(url, {
+        clientId: clientId + '-' + idx,
+        clean: true,
+        reconnectPeriod: 1400,
+        connectTimeout: 7000,
+        keepalive: 20,
+        protocolVersion: 4
+      });
+      c._isConn = false;
+      c._url = url;
+      return c;
+    });
+    children.forEach(c => {
+      c.on('connect', () => {
+        c._isConn = true;
+        const wasAny = wrapper.connected;
+        subs.forEach((opts, t) => { try { c.subscribe(t, opts); } catch (e) {} });
+        wrapper.connected = true;
+        if (!wasAny) emit('connect');
+      });
+      c.on('message', (topic, payload) => {
+        const str = payload && payload.toString ? payload.toString() : String(payload);
+        const now = Date.now();
+        const key = topic + '\u0000' + str;
+        const last = seen.get(key);
+        if (last && now - last < 1500) return;
+        seen.set(key, now);
+        if (seen.size > 600) { for (const [k, v] of seen) { if (now - v > 5000) seen.delete(k); } }
+        emit('message', topic, payload);
+      });
+      const markDown = () => {
+        if (c._isConn) c._isConn = false;
+        const cnt = children.filter(x => x._isConn).length;
+        if (cnt === 0 && wrapper.connected) {
+          wrapper.connected = false;
+          emit('offline'); emit('close');
+        }
+      };
+      c.on('close', markDown);
+      c.on('offline', markDown);
+      c.on('reconnect', () => {
+        if (!wrapper.connected) {
+          const now = Date.now();
+          if (now - reconnectEmitted > 2500) { reconnectEmitted = now; emit('reconnect'); }
+        }
+      });
+      c.on('error', err => {
+        if (!wrapper.connected) emit('error', err);
+        else console.warn('MQTT (' + c._url + ')', err && err.message);
+      });
     });
     if (handlers) {
-      if (handlers.onConnect) client.on('connect', handlers.onConnect);
-      if (handlers.onReconnect) client.on('reconnect', handlers.onReconnect);
-      if (handlers.onOffline) client.on('offline', handlers.onOffline);
-      if (handlers.onClose) client.on('close', handlers.onClose);
-      if (handlers.onError) client.on('error', handlers.onError);
+      const map = { onConnect: 'connect', onReconnect: 'reconnect', onOffline: 'offline', onClose: 'close', onError: 'error' };
+      Object.keys(map).forEach(k => { if (handlers[k]) wrapper.on(map[k], handlers[k]); });
     }
-    return client;
+    return wrapper;
   };
 
   GP.makeQR = function (text, sizePx) {

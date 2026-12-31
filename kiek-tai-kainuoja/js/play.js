@@ -52,7 +52,7 @@
   function publishJoin(force) {
     if (!connected || !wantName || !wantJoin || rejected) return;
     const now = Date.now();
-    if (!force && now - lastJoinAttempt < 2200) return;
+    if (!force && now - lastJoinAttempt < 700) return;
     lastJoinAttempt = now;
     GP.publishJSON(client, T.join, { room, playerId, name: GP.cleanName(wantName), ts: now });
   }

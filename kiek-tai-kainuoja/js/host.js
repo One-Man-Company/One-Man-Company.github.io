@@ -2,6 +2,8 @@
   // Hardcoded organizer password — as requested.
   const HOST_PASSWORD = 'secret123';
   const AUTH_KEY = 'gp_host_auth';
+  const LOCAL_AUTH = 'gp_host_auth_ls';
+  const LAST_ROOM = 'gp_host_last_room';
   const $ = (id) => document.getElementById(id);
   const esc = GP.escapeHTML;
 
@@ -32,6 +34,8 @@
   let T = null;
   let client = null;
   let hostConnected = false;
+  let awaitingAdopt = false;
+  let adoptTimer = null;
   let hostReady = false;
   let h = null;
   let answers = {};
@@ -47,7 +51,7 @@
   function savedKey(r) { return 'gp_host_' + r; }
   function saveHost() {
     if (!room || !h) return;
-    try { GP.localSet(savedKey(room), JSON.stringify({ v: 1, host: h, answers })); } catch (e) {}
+    try { GP.localSet(savedKey(room), JSON.stringify({ v: 1, host: h, answers })); GP.localSet(LAST_ROOM, room); } catch (e) {}
   }
   function loadSaved(r) {
     const raw = GP.localGet(savedKey(r), '');
@@ -108,6 +112,10 @@
     h.serverNow = Date.now();
     try {
       const payload = JSON.parse(JSON.stringify(h));
+      try {
+        if (h && h.phase === 'question' && h.question) payload.currentAnswers = answers[h.question.id] || {};
+        else payload.currentAnswers = {};
+      } catch (e) { payload.currentAnswers = {}; }
       if (client) {
         GP.publishJSON(client, T.state, payload, { qos: 0, retain: true });
         // Directory message lets a TV/projector page find the active room with zero input.
@@ -332,7 +340,7 @@
       } catch (e) {}
     }
     try { GP.localSet(savedKey(oldRoom), ''); } catch (e) {}
-    sessionRemove(AUTH_KEY);
+    sessionRemove(AUTH_KEY); try { GP.localRemove(LOCAL_AUTH); } catch (e) {}
     setTimeout(() => {
       if (client) { try { client.end(true); } catch (e) {} }
       location.href = 'about.html';
@@ -347,7 +355,7 @@
     let nr;
     do { nr = GP.makeRoom(); } while (nr === room);
     if (client) {
-      try { client.unsubscribe([T.join, T.answer]); } catch (e) {}
+      try { client.unsubscribe([T.join, T.answer, T.state]); } catch (e) {}
     }
     room = nr;
     T = GP.topics(room);
@@ -359,7 +367,7 @@
     setupRoomUI();
     try { history.replaceState(null, '', '?room=' + room); } catch (e) {}
     if (client) {
-      try { client.subscribe([T.join, T.answer], { qos: 0 }); } catch (e) {}
+      try { client.subscribe([T.join, T.answer, T.state], { qos: 0 }); } catch (e) {}
     }
     bump(); publishState(); publishHeartbeat(); renderHost();
     GP.toast('Sukurtas naujas kambarys ' + room, 'ok');
@@ -373,9 +381,17 @@
         hostConnected = true;
         updateHostLive();
         if (hostReady && T) {
-          try { client.subscribe([T.join, T.answer], { qos: 0 }); } catch (e) {}
-          publishState();
+          try { client.subscribe([T.join, T.answer, T.state], { qos: 0 }); } catch (e) {}
           publishHeartbeat();
+          if (h && h.phase !== 'ended') {
+            awaitingAdopt = true;
+            clearTimeout(adoptTimer);
+            adoptTimer = setTimeout(() => {
+              if (awaitingAdopt) { awaitingAdopt = false; publishState(); publishHeartbeat(); }
+            }, 550);
+          } else {
+            publishState();
+          }
         }
       },
       onReconnect() { hostConnected = false; updateHostLive(); },
@@ -385,11 +401,12 @@
     });
     client.on('message', (topic, payload) => {
       if (!hostReady || !h || !T) return;
-      if (topic !== T.join && topic !== T.answer) return;
       let data = null;
       try { data = JSON.parse(payload.toString()); } catch (e) { return; }
       if (!data) return;
       if (data.room && GP.cleanRoom(data.room) !== room) return;
+      if (topic === T.state) { handleTakeover(data); return; }
+      if (topic !== T.join && topic !== T.answer) return;
       if (topic === T.join) handleJoin(data);
       else if (topic === T.answer) handleAnswer(data);
     });
@@ -398,6 +415,28 @@
     if (!els.hostLive) return;
     els.hostLive.classList.toggle('offline', !hostConnected);
     els.hostLive.textContent = hostConnected ? 'LIVE' : 'BE RYŠIO';
+  }
+
+  function handleTakeover(data) {
+    if (!data || !data._tvTakeover || !h) return;
+    const dataRev = Number(data.rev) || 0;
+    if (dataRev < (Number(h.rev) || 0)) return;
+    awaitingAdopt = false;
+    if (adoptTimer) { clearTimeout(adoptTimer); adoptTimer = null; }
+    const keepHostId = h.hostId || data.hostId;
+    h = normalizeRestored(data, room);
+    h.hostId = data.hostId || keepHostId;
+    delete h._tvTakeover;
+    delete h.currentAnswers;
+    if (h.phase === 'question' && h.question && data.currentAnswers && typeof data.currentAnswers === 'object') {
+      answers = {};
+      answers[h.question.id] = data.currentAnswers;
+    }
+    h.serverNow = Date.now();
+    saveHost();
+    renderHost();
+    publishState();
+    publishHeartbeat();
   }
 
   function handleJoin(d) {
@@ -590,6 +629,7 @@
 
   // ---------- setup / room UI ----------
   function setupRoomUI() {
+    try { GP.localSet(LAST_ROOM, room); } catch (e) {}
     els.roomCode.textContent = room;
     els.qrModalCode.textContent = room;
     els.qrModalImage.innerHTML = '';
@@ -609,7 +649,8 @@
     els.loginView.style.display = 'none';
     els.hostApp.style.display = 'block';
     const qs = new URLSearchParams(location.search);
-    const wanted = GP.cleanRoom(qs.get('room') || '');
+    let wanted = GP.cleanRoom(qs.get('room') || '');
+    if (!wanted) wanted = GP.cleanRoom(GP.localGet(LAST_ROOM, '') || '');
     let restored = null;
     if (wanted.length === 4) restored = loadSaved(wanted);
     if (restored) {
@@ -621,7 +662,7 @@
       setupRoomUI();
       ensureClient();
       if (client) {
-        try { client.subscribe([T.join, T.answer], { qos: 0 }); } catch (e) {}
+        try { client.subscribe([T.join, T.answer, T.state], { qos: 0 }); } catch (e) {}
       }
       bump(); publishState(); renderHost();
       try { history.replaceState(null, '', '?room=' + room); } catch (e) {}
@@ -634,7 +675,7 @@
       setupRoomUI();
       ensureClient();
       if (client) {
-        try { client.subscribe([T.join, T.answer], { qos: 0 }); } catch (e) {}
+        try { client.subscribe([T.join, T.answer, T.state], { qos: 0 }); } catch (e) {}
       }
       bump(); publishState(); renderHost();
       try { history.replaceState(null, '', '?room=' + room); } catch (e) {}
@@ -658,6 +699,7 @@
     }
     els.pwError.textContent = '';
     sessionSet(AUTH_KEY, '1');
+    try { GP.localSet(LOCAL_AUTH, '1'); } catch (e) {}
     if (!entered) { entered = true; enterApp(); }
   }
   els.loginForm.addEventListener('submit', (e) => { e.preventDefault(); tryLogin(); });
@@ -669,7 +711,7 @@
     els.pwToggle.textContent = show ? '🙈' : '👁';
   });
   els.logoutBtn.addEventListener('click', () => {
-    sessionRemove(AUTH_KEY);
+    sessionRemove(AUTH_KEY); try { GP.localRemove(LOCAL_AUTH); } catch (e) {}
     if (client) { try { client.end(true); } catch (e) {} }
     location.href = 'about.html';
   });
@@ -742,7 +784,7 @@
         dataLoaded = questions.length > 0;
         if (!meta) meta = { durationMs: DURATION_MS };
       }
-      if (sessionGet(AUTH_KEY) === '1' && !entered) { entered = true; enterApp(); }
+      if ((sessionGet(AUTH_KEY) === '1' || GP.localGet(LOCAL_AUTH, '') === '1') && !entered) { entered = true; enterApp(); }
     })
     .catch(err => {
       els.pwError.textContent = 'Nepavyko įkelti klausimų duomenų. Patikrink internetą ir perkrauk puslapį.';

@@ -37,6 +37,8 @@
   let attachedHostId = '';
   let fireworksRaf = 0;
   let fireworksKey = '';
+  let fbAfterRevealAt = 0;
+  let fbAfterBreakAt = 0;
 
   function tvSaveRoom(r) { try { if (r) localStorage.setItem('gp_tv_room', r); } catch (e) {} }
   function cacheTvState(raw) {
@@ -76,14 +78,14 @@
     if (newRoom === room) return;
     const oldT = T;
     if (client && oldT) {
-      try { client.unsubscribe([oldT.state, oldT.hb]); } catch (e) {}
+      try { client.unsubscribe([oldT.state, oldT.hb, oldT.join, oldT.answer]); } catch (e) {}
     }
     room = newRoom;
     T = GP.topics(room);
     tvSaveRoom(room);
     attachedAt = Date.now();
     if (hostId) attachedHostId = String(hostId);
-    stopFireworks(); fireworksKey = '';
+    stopFireworks(); fireworksKey = ''; fbAfterRevealAt = 0; fbAfterBreakAt = 0;
     state = null; lastHostSeen = 0; lastPhase = null; renderedQid = null;
     lobbyShellRoom = null; qrCache = ''; hasStateOnce = false;
     els.room.innerHTML = 'Kambarys <b>' + esc(room) + '</b>';
@@ -93,7 +95,7 @@
     els.pause.classList.remove('show');
     showWait('LAUKIAMA ORGANIZATORIAUS', 'Nuskenuok QR kodu ir atidaryk valdymą telefone');
     if (client) {
-      try { client.subscribe([T.state, T.hb], { qos: 0 }); } catch (e) {}
+      try { client.subscribe([T.state, T.hb, T.join, T.answer], { qos: 0 }); } catch (e) {}
     }
   }
 
@@ -515,6 +517,200 @@
     if (fireworksKey !== key) { fireworksKey = key; startFireworks(finishedAt); }
   }
 
+  // ---------- TV emergency host (organiser browser crash/offline) ----------
+  function fbSilent() {
+    return !lastHostSeen || (Date.now() - lastHostSeen > 4500);
+  }
+  function fbActingNow() {
+    return !!(state && state.phase !== 'final' && state.phase !== 'ended' && fbSilent());
+  }
+  function fbLeaderboard() {
+    const lp = state.lastPoints || {};
+    return (state.players || []).map(p => ({
+      playerId: p.id, name: p.name, score: Number(p.score) || 0, lastPoints: Number(lp[p.id]) || 0
+    })).sort((a, b) => (b.score - a.score) || (b.lastPoints - a.lastPoints) || String(a.name).localeCompare(String(b.name), 'lt'));
+  }
+  function fbPublish(render) {
+    if (!state || !room) return;
+    if (state.phase === 'question') {
+      const rem = state._localEndsAt ? GP.remainingMs(state) : Math.max(0, (Number(state.endsAt) || 0) - (Number(state.serverNow) || Date.now()));
+      if (!state.paused) { state.endsAt = Date.now() + Math.max(0, rem); state.serverNow = Date.now(); }
+      else { state.remainingMs = Math.max(0, Number(state.remainingMs) || rem); state.serverNow = Date.now(); }
+    } else {
+      state.serverNow = Date.now();
+    }
+    state.rev = (Number(state.rev) || 0) + 1;
+    const payload = JSON.parse(JSON.stringify(state));
+    payload._tvTakeover = true;
+    payload.currentAnswers = state.currentAnswers || {};
+    cacheTvState(payload);
+    if (client && T) {
+      GP.publishJSON(client, T.state, payload, { qos: 0, retain: true });
+      GP.publishJSON(client, GP.DISCOVERY_TOPIC, { room, hostId: state.hostId, phase: state.phase, ts: Date.now() });
+    }
+    if (render) {
+      state = GP.applyStateClock(payload);
+      renderState();
+    }
+    updateFrame();
+  }
+  function fbSendNotice(to, type) {
+    if (client && T) GP.publishJSON(client, T.notice, { to, type });
+  }
+  function fbHandleJoin(d) {
+    if (!fbActingNow() || !state) return;
+    const name = GP.cleanName(d.name || '');
+    const pid = String(d.playerId || '');
+    if (!name || !pid || pid.length > 90) return;
+    if (!Array.isArray(state.players)) state.players = [];
+    const existing = state.players.find(p => p.id === pid);
+    if (existing) {
+      if (GP.normName(existing.name) !== GP.normName(name)) {
+        if (state.players.some(p => p.id !== pid && GP.normName(p.name) === GP.normName(name))) { fbSendNotice(pid, 'name_taken'); return; }
+        existing.name = name;
+      }
+      fbPublish(true);
+      return;
+    }
+    if (state.phase === 'final' || state.phase === 'ended') { fbSendNotice(pid, 'finished'); return; }
+    if (state.players.some(p => GP.normName(p.name) === GP.normName(name))) { fbSendNotice(pid, 'name_taken'); return; }
+    state.players.push({ id: pid, name, score: 0, joinedAt: Date.now() });
+    state.players.sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+    if (state.phase === 'break') {
+      state.leaderboard = fbLeaderboard();
+      if (state.break) state.break.leaderboard = state.leaderboard;
+    }
+    fbPublish(true);
+  }
+  function fbHandleAnswer(d) {
+    if (!fbActingNow() || !state || state.phase !== 'question' || state.paused || !state.question) return;
+    if (d.qid !== state.question.id) return;
+    if (GP.remainingMs(state) <= 0) return;
+    const pid = String(d.playerId || '');
+    if (!(state.players || []).some(p => p.id === pid)) return;
+    const cents = Number(d.guessCents);
+    if (!Number.isInteger(cents) || cents < 1 || cents > 9999999) return;
+    if (!state.currentAnswers || typeof state.currentAnswers !== 'object') state.currentAnswers = {};
+    if (state.currentAnswers[pid]) return;
+    state.currentAnswers[pid] = { guessCents: cents, ts: Date.now() };
+    if (!Array.isArray(state.answeredIds)) state.answeredIds = [];
+    if (!state.answeredIds.includes(pid)) state.answeredIds.push(pid);
+    const all = (state.players || []).length > 0 && state.players.every(p => state.currentAnswers[p.id]);
+    if (all) { fbReveal('all'); return; }
+    fbPublish(true);
+  }
+  function fbReveal(reason) {
+    if (!state || state.phase !== 'question' || !state.question) return;
+    if (!questionBank || !questionBank.length) return;
+    const q = questionBank[Number(state.qIndex) || 0] || questionBank.find(x => x.id === state.question.id);
+    if (!q) return;
+    const ans = state.currentAnswers || {};
+    const entries = (state.players || []).map(p => {
+      const a = ans[p.id];
+      return { playerId: p.id, name: p.name, guessCents: a ? a.guessCents : null, ts: a ? a.ts : null, diffCents: a ? Math.abs(a.guessCents - q.priceCents) : null };
+    });
+    const participants = entries.filter(e => e.guessCents !== null).sort((a, b) => (a.diffCents - b.diffCents) || (a.ts - b.ts) || String(a.name).localeCompare(String(b.name), 'lt'));
+    let prevDiff = null, prevRank = 0;
+    participants.forEach((e, i) => {
+      if (prevDiff !== null && e.diffCents === prevDiff) e.rank = prevRank;
+      else { e.rank = i + 1; prevRank = e.rank; prevDiff = e.diffCents; }
+      e.points = e.rank <= 3 ? (4 - e.rank) : 0;
+    });
+    const byId = new Map(participants.map(e => [e.playerId, e]));
+    (state.players || []).forEach(p => {
+      const e = byId.get(p.id);
+      p.score = (Number(p.score) || 0) + (e ? e.points : 0);
+    });
+    const results = (state.players || []).map(p => {
+      const e = byId.get(p.id);
+      return { playerId: p.id, name: p.name, score: Number(p.score) || 0, lastPoints: e ? e.points : 0, guessCents: e ? e.guessCents : null, diffCents: e ? e.diffCents : null, rank: e ? e.rank : null, answered: !!e };
+    }).sort((a, b) => (b.score - a.score) || (b.lastPoints - a.lastPoints) || ((a.rank || 99) - (b.rank || 99)) || String(a.name).localeCompare(String(b.name), 'lt'));
+    state.lastPoints = {};
+    results.forEach(r => { state.lastPoints[r.playerId] = r.lastPoints; });
+    state.reveal = {
+      qIndex: state.qIndex, questionId: q.id, priceCents: q.priceCents, proof: q.proof,
+      sourceUrl: q.sourceUrl, sourceName: q.sourceName, sourceTitle: q.sourceTitle, name: q.name,
+      reason: reason || 'time', results, answeredCount: participants.length, totalPlayers: (state.players || []).length
+    };
+    state.leaderboard = results;
+    state.phase = 'reveal';
+    state.paused = false; state.remainingMs = null; state.endsAt = null; state.startedAt = null;
+    state.answeredIds = Object.keys(ans);
+    state.currentAnswers = {};
+    fbAfterRevealAt = 0;
+    fbPublish(true);
+  }
+  function fbBegin(index) {
+    if (!questionBank || !questionBank.length) return;
+    const q = questionBank[index];
+    if (!q) return;
+    const dur = Math.max(GP.MIN_DURATION_MS || 5000, Number(state.durationMs) || GP.DURATION_MS || 30000);
+    state.phase = 'question';
+    state.stage = Math.floor(index / (GP.PER_STAGE || 20));
+    state.qIndex = index;
+    state.question = { id: q.id, n: q.n, stage: q.stage, inStage: q.inStage, name: q.name, manufacturer: q.manufacturer, seller: q.seller, images: (q.images || []).slice(0, 2) };
+    state.durationMs = dur;
+    state.startedAt = Date.now();
+    state.endsAt = Date.now() + dur;
+    state.paused = false; state.remainingMs = null; state.answeredIds = []; state.currentAnswers = {};
+    state.reveal = null; state.break = null; state.final = null;
+    state.leaderboard = fbLeaderboard();
+    state.serverNow = Date.now();
+    fbAfterRevealAt = 0; fbAfterBreakAt = 0;
+    fbPublish(true);
+  }
+  function fbFinish() {
+    const lb = fbLeaderboard();
+    state.phase = 'final';
+    state.final = { leaderboard: lb, finishedAt: Date.now() };
+    state.leaderboard = lb;
+    state.reveal = null; state.break = null; state.question = null;
+    state.paused = false; state.endsAt = null; state.startedAt = null; state.remainingMs = null;
+    state.answeredIds = []; state.currentAnswers = {};
+    fbPublish(true);
+  }
+  function fbAdvance() {
+    if (!state || !questionBank || !questionBank.length) return;
+    if (state.phase === 'reveal') {
+      const nextIndex = Number(state.qIndex) + 1;
+      if (nextIndex >= questionBank.length) { fbFinish(); return; }
+      const per = GP.PER_STAGE || 20;
+      if (nextIndex % per === 0) {
+        const completed = nextIndex / per;
+        const lb = fbLeaderboard();
+        state.phase = 'break';
+        state.stage = completed - 1;
+        state.break = { stageCompleted: completed, nextStage: completed + 1, nextQIndex: nextIndex, leaderboard: lb };
+        state.leaderboard = lb;
+        state.reveal = null; state.question = null;
+        state.paused = false; state.endsAt = null; state.startedAt = null; state.remainingMs = null;
+        state.answeredIds = []; state.currentAnswers = {};
+        fbAfterBreakAt = 0;
+        fbPublish(true);
+      } else {
+        fbBegin(nextIndex);
+      }
+    } else if (state.phase === 'break') {
+      const n = Number(state.break && state.break.nextQIndex);
+      if (Number.isInteger(n) && n < questionBank.length) fbBegin(n);
+    }
+  }
+  function fbTick() {
+    if (!state) return;
+    if (state.phase === 'final' || state.phase === 'ended') return;
+    if (!fbSilent()) { fbAfterRevealAt = 0; fbAfterBreakAt = 0; return; }
+    if (!questionBank || !questionBank.length) return;
+    if (state.phase === 'question') {
+      if (!state.paused && GP.remainingMs(state) <= 0) fbReveal('time');
+    } else if (state.phase === 'reveal') {
+      if (!fbAfterRevealAt) fbAfterRevealAt = Date.now() + 9000;
+      if (Date.now() >= fbAfterRevealAt) { fbAfterRevealAt = 0; fbAdvance(); }
+    } else if (state.phase === 'break') {
+      if (!fbAfterBreakAt) fbAfterBreakAt = Date.now() + 15000;
+      if (Date.now() >= fbAfterBreakAt) { fbAfterBreakAt = 0; fbAdvance(); }
+    }
+  }
+
   function headerForPhase() {
     if (!state) return;
     if (state.phase === 'question') {
@@ -589,6 +785,7 @@
       if (st && Number(st.serverNow)) st.serverNow = Number(st.serverNow) + elapsed;
       state = GP.applyStateClock(st);
       hasStateOnce = true;
+      lastHostSeen = Date.now() - 6000;
       attachedHostId = String(st.hostId || '');
       hideWait();
       renderState();
@@ -600,7 +797,7 @@
     onConnect() {
       // Always listen for the active organiser room; a TV page opened with no room/keyboard follows it.
       client.subscribe(GP.DISCOVERY_TOPIC, { qos: 0 });
-      if (T) client.subscribe([T.state, T.hb], { qos: 0 });
+      if (T) client.subscribe([T.state, T.hb, T.join, T.answer], { qos: 0 });
       if (!hasStateOnce) {
         showWait('LAUKIAMA ORGANIZATORIAUS', room
           ? 'Nuskenuok QR kodu ir atidaryk valdymą telefone'
@@ -618,8 +815,11 @@
     if (!data) return;
     if (topic === GP.DISCOVERY_TOPIC) { handleDirectory(data); return; }
     if (!T) return;
+    if (topic === T.join) { if (fbActingNow()) fbHandleJoin(data); return; }
+    if (topic === T.answer) { if (fbActingNow()) fbHandleAnswer(data); return; }
     if (topic === T.state) {
       lastHostSeen = Date.now();
+      if (state && Number(data.rev || 0) < Number(state.rev || 0)) { updateFrame(); return; }
       if (hasStateOnce && state && data.rev === state.rev && data.phase === state.phase) {
         // Same revision = periodic authoritative resend; keep the DOM stable.
         cacheTvState(data);
@@ -639,6 +839,7 @@
   });
 
   setInterval(updateFrame, 100);
+  setInterval(fbTick, 150);
 
   // Load the bank once so upcoming photos and price proofs can be cached before they are shown.
   fetch('data/questions.json')
