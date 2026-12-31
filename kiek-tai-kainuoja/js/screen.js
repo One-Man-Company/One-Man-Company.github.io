@@ -180,7 +180,7 @@
     const fs = Math.max(10, Math.min(maxFs, rowH * 0.5, widthCap));
     listEl.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
     listEl.style.gridAutoRows = rowH.toFixed(1) + 'px';
-    listEl.style.alignContent = 'center';
+    listEl.style.alignContent = 'start';
     listEl.style.setProperty('--row-fs', fs.toFixed(1) + 'px');
     listEl.style.setProperty('--row-gap', gap + 'px');
   }
