@@ -267,7 +267,7 @@
   function finishGame() {
     const lb = makeLeaderboard();
     h.phase = 'final';
-    h.final = { leaderboard: lb };
+    h.final = { leaderboard: lb, finishedAt: Date.now() };
     h.leaderboard = lb;
     h.reveal = null;
     h.break = null;
@@ -313,6 +313,30 @@
       if (Number.isInteger(n) && n < TOTAL) beginQuestion(n);
       return;
     }
+  }
+
+  function endGame() {
+    if (!h) return;
+    if (!window.confirm('Baigti žaidimą ir išjungti rezultatų lentelę ekrane?')) return;
+    const oldRoom = room;
+    const payload = JSON.parse(JSON.stringify(h));
+    payload.phase = 'ended';
+    payload.final = null;
+    payload.leaderboard = [];
+    payload.rev = (h.rev || 0) + 1;
+    payload.serverNow = Date.now();
+    if (client && T) {
+      try {
+        GP.publishJSON(client, T.state, payload, { qos: 0, retain: true });
+        GP.publishJSON(client, GP.DISCOVERY_TOPIC, { room: '', hostId: h.hostId, phase: 'ended', ts: Date.now() });
+      } catch (e) {}
+    }
+    try { GP.localSet(savedKey(oldRoom), ''); } catch (e) {}
+    sessionRemove(AUTH_KEY);
+    setTimeout(() => {
+      if (client) { try { client.end(true); } catch (e) {} }
+      location.href = 'about.html';
+    }, 350);
   }
 
   function startNewGame() {
@@ -517,8 +541,8 @@
       phaseLabel = 'PABAIGA';
       qnum = '100 / 100';
       questionHTML = `<div class="ctrl-empty">🏆 <b>Žaidimas baigtas.</b> ${lb[0] ? `Laimėtojas — ${esc(lb[0].name)} (${lb[0].score} tšk.)` : 'Rezultatų nėra.'} Ekrane rodoma galutinė lentelė.</div>`;
-      actions = `<button class="btn btn-primary btn-lg" data-action="newGame">Naujas žaidimas</button>`;
-      hint = `<b>Norite žaisti dar kartą?</b> Naujas žaidimas sukurs naują kambarį ir naują QR kodą. Senojo kambario rezultatai liks jo nuorodoje.`;
+      actions = `<button class="btn btn-primary btn-lg" data-action="newGame">Naujas žaidimas</button><button class="btn btn-ghost" data-action="endGame">Baigti žaidimą</button>`;
+      hint = `<b>Galutinė lentelė ekrane išliks tol, kol paspausi „Naujas žaidimas“ arba „Baigti žaidimą“.</b> Naujas žaidimas sukurs naują kambarį ir QR; „Baigti žaidimą“ grąžins ekraną į laukimą.`;
     }
 
     if (phase === 'reveal') {
@@ -678,6 +702,7 @@
     else if (act === 'revealNow') { if (h && h.phase === 'question' && !h.paused) revealQuestion('manual'); }
     else if (act === 'pause' || act === 'resume') togglePause();
     else if (act === 'newGame') startNewGame();
+    else if (act === 'endGame') endGame();
   });
 
   function copyText(text, okMsg) {

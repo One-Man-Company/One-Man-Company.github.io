@@ -1,7 +1,10 @@
 (function () {
   const params = new URLSearchParams(location.search);
   let room = GP.cleanRoom(params.get('room') || '');
+  if (!room) { try { const savedR = GP.cleanRoom(localStorage.getItem('gp_tv_room') || ''); if (savedR.length === 4) room = savedR; } catch (e) {} }
   let T = room.length === 4 ? GP.topics(room) : null;
+  let savedTv = null;
+  if (room.length === 4) { try { const rawTv = localStorage.getItem('gp_tv_state_' + room); if (rawTv) savedTv = JSON.parse(rawTv); } catch (e) {} }
   const $ = (id) => document.getElementById(id);
   const esc = GP.escapeHTML;
 
@@ -32,6 +35,15 @@
   let questionBank = null;
   let attachedAt = room.length === 4 ? Date.now() : 0;
   let attachedHostId = '';
+  let fireworksRaf = 0;
+  let fireworksKey = '';
+
+  function tvSaveRoom(r) { try { if (r) localStorage.setItem('gp_tv_room', r); } catch (e) {} }
+  function cacheTvState(raw) {
+    if (!room || !raw) return;
+    try { localStorage.setItem('gp_tv_state_' + room, JSON.stringify({ savedAt: Date.now(), state: raw })); } catch (e) {}
+  }
+  if (room.length === 4) tvSaveRoom(room);
 
   function preloadIndexRange(start, count) {
     if (!questionBank || !questionBank.length) return;
@@ -68,8 +80,10 @@
     }
     room = newRoom;
     T = GP.topics(room);
+    tvSaveRoom(room);
     attachedAt = Date.now();
     if (hostId) attachedHostId = String(hostId);
+    stopFireworks(); fireworksKey = '';
     state = null; lastHostSeen = 0; lastPhase = null; renderedQid = null;
     lobbyShellRoom = null; qrCache = ''; hasStateOnce = false;
     els.room.innerHTML = 'Kambarys <b>' + esc(room) + '</b>';
@@ -94,6 +108,7 @@
       if (!attachedHostId && hostId) attachedHostId = hostId;
       return;
     }
+    if (state && state.phase === 'ended') { attachedHostId = ''; attachRoom(dirRoom, hostId); return; }
     const sameHost = !!(hostId && attachedHostId && hostId === attachedHostId);
     const staleAtStartup = !hasStateOnce && Date.now() - attachedAt > 1500 && Date.now() - lastHostSeen > 3000;
     const silent = Date.now() - attachedAt > 4500 && Date.now() - lastHostSeen > 5000;
@@ -388,32 +403,116 @@
   }
 
   // ---------- FINAL ----------
+  function fitFinalTable(listEl, count) {
+    if (!listEl || !count) return;
+    if (window.innerWidth < 761) { listEl.style.removeProperty('--final-fs'); return; }
+    const H = listEl.clientHeight || 700;
+    const gap = count > 14 ? 4 : count > 8 ? 6 : 10;
+    const rowH = Math.max(18, (H - gap * (count - 1)) / count);
+    const maxRow = count <= 3 ? 210 : 150;
+    const rh = Math.min(maxRow, rowH);
+    const fs = Math.max(13, Math.min(count <= 3 ? 68 : 52, rh * 0.42));
+    listEl.style.gridAutoRows = rh.toFixed(1) + 'px';
+    listEl.style.alignContent = 'center';
+    listEl.style.setProperty('--final-gap', gap + 'px');
+    listEl.style.setProperty('--final-fs', fs.toFixed(1) + 'px');
+  }
+
+  function stopFireworks() {
+    const cv = document.getElementById('fgFireworks');
+    if (cv) cv.remove();
+    if (fireworksRaf) { cancelAnimationFrame(fireworksRaf); fireworksRaf = 0; }
+  }
+
+  function startFireworks(finishedAt) {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const remain = 10000 - Math.max(0, Date.now() - Number(finishedAt || Date.now()));
+    if (remain <= 150) return;
+    stopFireworks();
+    const cv = document.createElement('canvas');
+    cv.id = 'fgFireworks';
+    cv.className = 'fireworks-canvas';
+    cv.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(cv);
+    const ctx = cv.getContext('2d');
+    const fit = () => { cv.width = innerWidth; cv.height = innerHeight; };
+    fit(); window.addEventListener('resize', fit);
+    const colors = ['#ffcb45', '#ffffff', '#cbd3e3', '#ff8a5c', '#5bc0ff', '#ff5d62', '#3ddc97'];
+    const particles = [];
+    const endAt = Date.now() + remain;
+    let lastBurst = -999;
+    function burst() {
+      const x = cv.width * (0.16 + Math.random() * 0.68);
+      const y = cv.height * (0.12 + Math.random() * 0.46);
+      const base = colors[Math.floor(Math.random() * colors.length)];
+      const n = 36 + Math.floor(Math.random() * 26);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = 1.4 + Math.random() * 4.6;
+        particles.push({
+          x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1,
+          decay: 0.007 + Math.random() * 0.008, size: 1.8 + Math.random() * 2.6,
+          col: Math.random() < 0.35 ? colors[Math.floor(Math.random() * colors.length)] : base
+        });
+      }
+    }
+    function frame(t) {
+      if (Date.now() >= endAt) {
+        window.removeEventListener('resize', fit);
+        stopFireworks();
+        return;
+      }
+      if (t - lastBurst > 300) { lastBurst = t; burst(); }
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.vy += 0.032; p.vx *= 0.992; p.vy *= 0.992;
+        p.x += p.vx; p.y += p.vy; p.life -= p.decay;
+        if (p.life <= 0) { particles.splice(i, 1); continue; }
+        ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
+        ctx.fillStyle = p.col;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (0.5 + p.life * 0.7), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      fireworksRaf = requestAnimationFrame(frame);
+    }
+    fireworksRaf = requestAnimationFrame(frame);
+  }
+
   function renderFinal() {
     const fin = state.final || {};
-    const list = fin.leaderboard || state.leaderboard || [];
-    const top3 = list.slice(0, 3);
-    const rest = list.slice(3);
-    const order = top3.length >= 3 ? [1, 0, 2] : top3.length === 2 ? [1, 0] : [0];
-    const podium = order.map(i => {
-      const r = top3[i];
-      const place = i + 1;
-      return `<div class="podium-card p${place}">
-        <div class="podium-place">${place === 1 ? '🥇 1' : place === 2 ? '🥈 2' : '🥉 3'}</div>
-        <div class="podium-name">${esc(r.name)}</div>
-        <div class="podium-score">${Number(r.score) || 0} <span>taškų</span></div>
+    const list = (fin.leaderboard || state.leaderboard || []).slice().sort((a, b) =>
+      (Number(b.score) || 0) - (Number(a.score) || 0) ||
+      (Number(b.lastPoints) || 0) - (Number(a.lastPoints) || 0) ||
+      String(a.name || '').localeCompare(String(b.name || ''), 'lt'));
+    const rows = list.map((r, i) => {
+      const rank = i + 1;
+      const cls = rank <= 3 ? ' r' + rank : '';
+      const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : '';
+      return `<div class="final-row${cls}">
+        <span class="f-rank">${medal ? `<span class="f-medal">${medal}</span>` : ''}<span>${rank}</span></span>
+        <span class="f-name">${esc(r.name)}</span>
+        <span class="f-score">${Number(r.score) || 0} <small>tšk.</small></span>
       </div>`;
     }).join('');
-    const cols = listCols(rest.length);
     els.views.final.innerHTML = `
       <div class="final-head">
-        <span class="kicker">Ačiū už žaidimą · 100 daiktų įveikti</span>
+        <span class="kicker">Žaidimas baigtas · 100 daiktų</span>
         <h1>GALUTINIAI REZULTATAI</h1>
       </div>
-      <div class="podium" style="${top3.length < 3 ? 'grid-template-columns:repeat(' + Math.max(1, top3.length) + ',minmax(0,1fr));width:min(760px,90%)' : ''}">${podium}</div>
-      ${rest.length ? `<div class="final-rest">
-        <div class="board-head" style="margin-bottom:6px"><h2 style="font-size:clamp(16px,1.3vw,24px)">Kiti žaidėjai</h2><span class="chip">${list.length} iš viso</span></div>
-        <div class="board-list${cols}">${boardRows(rest, { start: 3 })}</div>
-      </div>` : ''}`;
+      <div class="final-table-wrap">
+        <div class="final-table-head"><span>VIETA</span><span>ŽAIDĖJAS</span><span>TAŠKAI</span></div>
+        <div class="final-table-list" id="finalTableList">${rows || '<div class="tv-empty">Nėra rezultatų.</div>'}</div>
+      </div>`;
+    fitFinalTable($('finalTableList'), list.length);
+    const finishedAt = Number(fin.finishedAt) || Date.now();
+    const key = room + ':' + finishedAt;
+    if (fireworksKey !== key) { fireworksKey = key; startFireworks(finishedAt); }
   }
 
   function headerForPhase() {
@@ -426,7 +525,7 @@
     } else if (state.phase === 'break') {
       els.stageChip.textContent = `${Number((state.break || {}).stageCompleted) || Number(state.stage) + 1} etapas baigtas`;
     } else if (state.phase === 'final') {
-      els.stageChip.textContent = 'Galutiniai rezultatai';
+      els.stageChip.textContent = 'Pabaiga';
     } else {
       els.stageChip.textContent = '5 etapai · 100 daiktų';
     }
@@ -435,6 +534,15 @@
   function renderState() {
     if (!state) return;
     const phase = state.phase;
+    if (phase === 'ended') {
+      setView(null);
+      if (els.root) els.root.classList.add('is-lobby');
+      stopFireworks(); fireworksKey = '';
+      headerForPhase();
+      showWait('ŽAIDIMAS BAIGTAS', 'Naują žaidimą pradės organizatorius — nuskenuok QR');
+      updateFrame();
+      return;
+    }
     setView(phase);
     if (els.root) els.root.classList.toggle('is-lobby', phase === 'lobby');
     headerForPhase();
@@ -470,15 +578,23 @@
     const pausedNow = !!state.paused && (state.phase === 'question' || state.phase === 'break');
     els.pause.classList.toggle('show', pausedNow);
 
-    const lost = hasStateOnce && lastHostSeen && (now - lastHostSeen > 18000);
-    if (lost) {
-      if (!waitForHostShown) showWait('LAUKIAMA ORGANIZATORIAUS', 'Ryšys atsinaujins automatiškai…');
-    } else if (hasStateOnce) {
-      if (waitForHostShown) hideWait();
-    }
+    if (state.phase !== 'ended' && waitForHostShown) hideWait();
   }
 
   let hasStateOnce = false;
+  if (room.length === 4 && savedTv && savedTv.state) {
+    try {
+      const elapsed = Math.max(0, Date.now() - (Number(savedTv.savedAt) || Date.now()));
+      const st = savedTv.state;
+      if (st && Number(st.serverNow)) st.serverNow = Number(st.serverNow) + elapsed;
+      state = GP.applyStateClock(st);
+      hasStateOnce = true;
+      attachedHostId = String(st.hostId || '');
+      hideWait();
+      renderState();
+      updateFrame();
+    } catch (e) { state = null; hasStateOnce = false; savedTv = null; }
+  }
 
   client = GP.connectMQTT('gp-screen-' + (room || 'auto') + '-' + Math.random().toString(36).slice(2, 6), {
     onConnect() {
@@ -506,9 +622,11 @@
       lastHostSeen = Date.now();
       if (hasStateOnce && state && data.rev === state.rev && data.phase === state.phase) {
         // Same revision = periodic authoritative resend; keep the DOM stable.
+        cacheTvState(data);
         updateFrame();
         return;
       }
+      cacheTvState(data);
       state = GP.applyStateClock(data);
       hasStateOnce = true;
       hideWait();
@@ -546,6 +664,10 @@
       if (state.phase === 'reveal') {
         const b = $('revealBoardList');
         if (b) fitBoardList(b, b.querySelectorAll('.lb-row').length);
+      }
+      if (state.phase === 'final') {
+        const ft = $('finalTableList');
+        if (ft) fitFinalTable(ft, ft.querySelectorAll('.final-row').length);
       }
     }, 120);
   });
