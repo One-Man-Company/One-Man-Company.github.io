@@ -41,6 +41,7 @@
   let awaitingAdopt = false;
   let adoptBest = null;
   let endingGame = false;
+  let lastLocalAdopt = 0;
   let adoptTimer = null;
   let hostReady = false;
   let h = null;
@@ -142,6 +143,26 @@
   function sendNotice(to, type) {
     if (!client || !T) return;
     GP.publishJSON(client, T.notice, { to, type });
+  }
+
+  // Same-device organiser also playing as a player: if the player tab's join broadcast was
+  // missed (e.g. it was backgrounded / host socket reconnecting), recover it from shared localStorage.
+  function adoptLocalPlayer() {
+    if (!h || !room || h.phase === 'final' || h.phase === 'ended') return false;
+    let pid = '', nm = '';
+    try {
+      pid = String(GP.localGet('gp_player_' + room, '') || '');
+      nm = GP.cleanName(GP.localGet('gp_name_' + room, '') || '');
+    } catch (e) { return false; }
+    if (!pid || !nm) return false;
+    if (h.players.some(p => p.id === pid)) return false;
+    if (h.players.some(p => GP.normName(p.name) === GP.normName(nm))) return false;
+    h.players.push({ id: pid, name: nm, score: 0, joinedAt: Date.now() });
+    h.players.sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+    bump();
+    publishState();
+    renderHost();
+    return true;
   }
 
   // ---------- derived ----------
@@ -304,6 +325,7 @@
   function hostNext() {
     if (!h) return;
     if (h.phase === 'lobby') {
+      adoptLocalPlayer();
       if (!h.players.length && !window.confirm('Nėra prisijungusių žaidėjų. Pradėti žaidimą vis tiek?')) return;
       beginQuestion(0);
       return;
@@ -544,6 +566,10 @@
     }
     updateTimerUI();
     updateAutoNextButton();
+    if (Date.now() - lastLocalAdopt > 600) {
+      lastLocalAdopt = Date.now();
+      if (adoptLocalPlayer()) return;
+    }
     // Public EMQX brokers do not persist retained messages, so re-broadcast the current
     // authoritative state periodically with the same rev. Clients skip DOM rebuilds
     // when the revision is unchanged; this makes late joins / refreshes instant.
