@@ -39,6 +39,7 @@
   let fireworksKey = '';
   let fbAfterRevealAt = 0;
   let fbAfterBreakAt = 0;
+  let fbReassertTimer = 0;
 
   function tvSaveRoom(r) { try { if (r) localStorage.setItem('gp_tv_room', r); } catch (e) {} }
   function cacheTvState(raw) {
@@ -88,6 +89,9 @@
     stopFireworks(); fireworksKey = ''; fbAfterRevealAt = 0; fbAfterBreakAt = 0;
     state = null; lastHostSeen = 0; lastPhase = null; renderedQid = null;
     lobbyShellRoom = null; qrCache = ''; hasStateOnce = false;
+    if (els.root) els.root.classList.remove('many-players');
+    if (els.views.question) els.views.question.style.gridTemplateColumns = '';
+    if (els.views.reveal) els.views.reveal.style.gridTemplateColumns = '';
     els.room.innerHTML = 'Kambarys <b>' + esc(room) + '</b>';
     setView(null);
     if (els.root) els.root.classList.add('is-lobby');
@@ -186,15 +190,14 @@
     if (!count) { listEl.style.removeProperty('--board-fs'); return; }
     const W = listEl.clientWidth || 300;
     const gap = count > 16 ? 3 : 5;
-    const minColW = count > 22 ? 125 : 185;
-    const cols = count <= 10 ? 1 : Math.max(1, Math.min(4, Math.floor(W / minColW)));
+    const cols = count <= 10 ? 1 : Math.max(1, Math.min(4, Math.floor(W / 190)));
     const H = listEl.clientHeight || Math.max(300, window.innerHeight * 0.72);
     const rows = Math.ceil(count / cols);
     const rowH = Math.max(8, (H - gap * (rows - 1)) / rows);
     const names = Array.from(listEl.querySelectorAll('.lb-name'));
     const maxLen = Math.max(4, ...names.map(n => (n.textContent || '').length));
     const perCol = Math.max(90, (W - gap * (cols - 1)) / cols);
-    const nonName = count > 10 ? 130 : 145;
+    const nonName = count > 10 ? 100 : 130;
     const widthCap = (Math.max(40, perCol - nonName) / maxLen) * 1.45;
     const base = count <= 10
       ? Math.min(46, Math.max(16, rowH * 0.38), widthCap)
@@ -402,22 +405,12 @@
   // ---------- BREAK ----------
   function renderBreak() {
     const br = state.break || {};
-    const completed = Number(br.stageCompleted) || Number(state.stage) + 1 || 1;
-    const nextStage = Number(br.nextStage) || Math.min(5, completed + 1);
     const list = state.leaderboard || br.leaderboard || [];
-    const cols = listCols(list.length);
-    const track = Array.from({ length: 5 }, (_, i) => {
-      const st = i + 1;
-      const cls = st <= completed ? 'done' : st === nextStage ? 'now' : '';
-      return `<span class="stage-dot ${cls}"></span>`;
-    }).join('');
     els.views.break.innerHTML = `
       <div class="break-copy">
-        <span class="kicker">${completed} etapas baigtas</span>
+        <span class="kicker">Pertrauka</span>
         <h1>PERTRAUKA</h1>
-        <p>Laikas atsikvėpti ir pasikalbėti. Organizatorius netrukus paleis <b>${nextStage} etapą</b> — dar ${5 - completed} priešakyje.</p>
-        <div class="break-next">Kitas: <b>${nextStage} etapas</b> · klausimai ${Number(br.nextQIndex) + 1}–${Math.min(stateTotal(state), Number(br.nextQIndex) + 20)}</div>
-        <div class="stage-track" aria-label="Etapų eiga">${track}</div>
+        <p>Organizatorius tęs žaidimą, kai bus pasiruošęs.</p>
       </div>
       <div class="screen-board break-board">
         <div class="board-head">
@@ -435,14 +428,20 @@
   // ---------- FINAL ----------
   function fitFinalTable(listEl, count) {
     if (!listEl || !count) return;
-    if (window.innerWidth < 761) { listEl.style.removeProperty('--final-fs'); return; }
+    const two = count > 12 && window.innerWidth >= 761;
+    listEl.classList.toggle('two-col', two);
+    if (window.innerWidth < 761) { listEl.style.removeProperty('--final-fs'); listEl.style.removeProperty('grid-auto-rows'); return; }
     const H = listEl.clientHeight || 700;
-    const gap = count > 14 ? 4 : count > 8 ? 6 : 10;
-    const rowH = Math.max(18, (H - gap * (count - 1)) / count);
-    const maxRow = count <= 3 ? 210 : 150;
+    const rowsPer = two ? Math.ceil(count / 2) : count;
+    const gap = count > 80 ? 1 : count > 30 ? 2 : count > 14 ? 4 : count > 8 ? 6 : 10;
+    const rowH = Math.max(10, (H - gap * (rowsPer - 1)) / rowsPer);
+    const maxRow = count <= 3 ? 210 : (two ? 120 : 150);
     const rh = Math.min(maxRow, rowH);
-    const fs = Math.max(13, Math.min(count <= 3 ? 68 : 52, rh * 0.42));
+    const minFs = count > 60 ? 10 : count > 36 ? 11 : 12;
+    const fs = Math.max(minFs, Math.min(two ? 38 : count <= 3 ? 68 : 52, rh * 0.52));
     listEl.style.gridAutoRows = rh.toFixed(1) + 'px';
+    if (two) { listEl.style.setProperty('--final-rows', String(rowsPer)); listEl.style.setProperty('--final-rh', rh.toFixed(1) + 'px'); }
+    else { listEl.style.removeProperty('--final-rows'); listEl.style.removeProperty('--final-rh'); }
     listEl.style.alignContent = 'center';
     listEl.style.setProperty('--final-gap', gap + 'px');
     listEl.style.setProperty('--final-fs', fs.toFixed(1) + 'px');
@@ -532,12 +531,14 @@
     }).join('');
     els.views.final.innerHTML = `
       <div class="final-head">
-        <span class="kicker">Žaidimas baigtas · ${stateTotal(state)} daiktų</span>
+        <span class="kicker">Žaidimas baigtas · ${stateTotal(state)} klausimų</span>
         <h1>GALUTINIAI REZULTATAI</h1>
       </div>
       <div class="final-table-wrap">
-        <div class="final-table-head"><span>VIETA</span><span>ŽAIDĖJAS</span><span>TAŠKAI</span></div>
-        <div class="final-table-list" id="finalTableList">${rows || '<div class="tv-empty">Nėra rezultatų.</div>'}</div>
+        ${list.length > 12
+          ? `<div class="final-table-head two-col"><span class="final-head-group"><span>VIETA</span><span>ŽAIDĖJAS</span><span>TAŠKAI</span></span><span class="final-head-group"><span>VIETA</span><span>ŽAIDĖJAS</span><span>TAŠKAI</span></span></div>`
+          : `<div class="final-table-head"><span>VIETA</span><span>ŽAIDĖJAS</span><span>TAŠKAI</span></div>`}
+        <div class="final-table-list${list.length > 12 ? ' two-col' : ''}" id="finalTableList">${rows || '<div class="tv-empty">Nėra rezultatų.</div>'}</div>
       </div>`;
     fitFinalTable($('finalTableList'), list.length);
     const finishedAt = Number(fin.finishedAt) || Date.now();
@@ -570,6 +571,7 @@
     state.rev = (Number(state.rev) || 0) + 1;
     const payload = JSON.parse(JSON.stringify(state));
     payload._tvTakeover = true;
+    payload._tvAt = Date.now();
     payload.currentAnswers = state.currentAnswers || {};
     cacheTvState(payload);
     if (client && T) {
@@ -705,26 +707,7 @@
     if (state.phase === 'reveal') {
       const nextIndex = Number(state.qIndex) + 1;
       if (nextIndex >= stateTotal(state)) { fbFinish(); return; }
-      const per = GP.PER_STAGE || 20;
-      if (nextIndex % per === 0) {
-        const completed = nextIndex / per;
-        const lb = fbLeaderboard();
-        state.phase = 'break';
-        state.stage = completed - 1;
-        state.break = { stageCompleted: completed, nextStage: completed + 1, nextQIndex: nextIndex, leaderboard: lb };
-        state.leaderboard = lb;
-        state.reveal = null; state.question = null;
-        state.paused = false; state.endsAt = null; state.startedAt = null; state.remainingMs = null;
-        state.answeredIds = []; state.currentAnswers = {};
-        state.autoNextAt = state.mode === 'auto' ? Date.now() + 15000 : null;
-        fbAfterBreakAt = 0;
-        fbPublish(true);
-      } else {
-        fbBegin(nextIndex);
-      }
-    } else if (state.phase === 'break') {
-      const n = Number(state.break && state.break.nextQIndex);
-      if (Number.isInteger(n) && n < stateTotal(state)) fbBegin(n);
+      fbBegin(nextIndex);
     }
   }
   function fbTick() {
@@ -755,11 +738,11 @@
     if (!state) return;
     if (state.phase === 'question') {
       const q = state.question;
-      els.stageChip.textContent = `${Number(state.stage) + 1} etapas · klausimas ${q.inStage}/20`;
+      els.stageChip.textContent = `Klausimas ${q.n} / ${stateTotal(state)}`;
     } else if (state.phase === 'reveal') {
-      els.stageChip.textContent = `${Number(state.stage) + 1} etapas · rezultatai`;
+      els.stageChip.textContent = `Klausimas ${Number(state.qIndex) + 1} / ${stateTotal(state)} · rezultatai`;
     } else if (state.phase === 'break') {
-      els.stageChip.textContent = `${Number((state.break || {}).stageCompleted) || Number(state.stage) + 1} etapas baigtas`;
+      els.stageChip.textContent = 'Pertrauka';
     } else if (state.phase === 'final') {
       els.stageChip.textContent = 'Pabaiga';
     } else {
@@ -767,9 +750,18 @@
     }
   }
 
+  function applyManyLayout() {
+    if (!state) return;
+    const many = (state.players || []).length > 12;
+    const cols = many ? 'minmax(0, .28fr) minmax(0, .72fr)' : '';
+    if (els.views.question) els.views.question.style.gridTemplateColumns = (state.phase === 'question') ? cols : '';
+    if (els.views.reveal) els.views.reveal.style.gridTemplateColumns = (state.phase === 'reveal') ? cols : '';
+  }
+
   function renderState() {
     if (!state) return;
     const phase = state.phase;
+    applyManyLayout();
     if (phase === 'ended') {
       setView(null);
       if (els.root) els.root.classList.add('is-lobby');
@@ -790,6 +782,7 @@
       case 'final': renderedQid = null; renderFinal(); break;
       default: break;
     }
+    if (els.root) els.root.classList.toggle('many-players', (state.players || []).length > 12 && (phase === 'question' || phase === 'reveal'));
     lastPhase = phase;
     updateFrame();
   }
@@ -863,7 +856,17 @@
     if (topic === T.answer) { if (fbActingNow()) fbHandleAnswer(data); return; }
     if (topic === T.state) {
       lastHostSeen = Date.now();
-      if (state && Number(data.rev || 0) < Number(state.rev || 0)) { updateFrame(); return; }
+      if (state) {
+        const dr = Number(data.rev || 0), sr = Number(state.rev || 0);
+        if (dr < sr || (!data._tvTakeover && dr === sr && data.phase !== state.phase && !(hasStateOnce && data.phase === state.phase))) {
+          if (!data._tvTakeover) {
+            // Host restored an older/conflicting state (e.g. from a slower broker): re-assert the TV's newer authoritative state.
+            clearTimeout(fbReassertTimer);
+            fbReassertTimer = setTimeout(() => { fbReassertTimer = 0; if (state) fbPublish(true); }, 120);
+          }
+          updateFrame(); return;
+        }
+      }
       if (hasStateOnce && state && data.rev === state.rev && data.phase === state.phase) {
         // Same revision = periodic authoritative resend; keep the DOM stable.
         cacheTvState(data);
@@ -905,6 +908,7 @@
     refitTimer = setTimeout(() => {
       if (!state) return;
       if (state.phase === 'lobby') { const lp = $('lobbyPlayers'); if (lp) fitRoster(lp, lp.querySelectorAll('.tv-player').length); }
+      applyManyLayout();
       if (state.phase === 'question') { const qb = $('screenBoardList'); fitBoardList(qb, qb ? qb.querySelectorAll('.lb-row').length : 0); fitQuestionText(); }
       if (state.phase === 'reveal') {
         const b = $('revealBoardList');

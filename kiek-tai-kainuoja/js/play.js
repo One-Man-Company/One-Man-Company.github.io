@@ -224,8 +224,7 @@
       <div class="q-media ${mediaCls}">${imgs.map(src => `<img src="${esc(src)}" alt="${esc(q.name)}" draggable="false" loading="eager" decoding="async" fetchpriority="high">`).join('')}</div>
       <div class="q-body">
         <div class="q-meta-row">
-          <span class="chip chip-gold">${Number(state.stage) + 1}/5 etapas</span>
-          <span class="chip">Klausimas ${q.n}/${stateTotal(state)}</span>
+          <span class="chip chip-gold">Klausimas ${q.n}/${stateTotal(state)}</span>
         </div>
         <h2 class="q-name">${esc(q.name)}</h2>
         <p class="q-maker"><span class="maker-line">Gamintojas: <b>${esc(q.manufacturer)}</b></span><span class="seller-line">Pardavėjas: <b>${esc(q.seller)}</b></span></p>
@@ -425,14 +424,14 @@
     const list = state.leaderboard || br.leaderboard || [];
     els.viewBreak.innerHTML = `
       <div class="p-card p-card-lobby">
-        <span class="kicker">${br.stageCompleted || state.stage} etc</span>
+        <span class="kicker">Pertrauka</span>
         <div class="waiting-box">
           <div class="waiting-emoji">☕</div>
           <h2>Pertrauka</h2>
-          <p>${br.stageCompleted || 1} etapas baigtas. Atsikvėpkite, pasikalbėkite — organizatorius netrukus paleis ${br.nextStage || 2} etapą.</p>
+          <p>Organizatorius tęs žaidimą, kai bus pasiruošęs.</p>
         </div>
         ${state.paused ? '<div class="pause-cover"><b>PAUZĖ</b><span>Organizatorius sustabdė žaidimą.</span></div>' : ''}
-        <div class="lb-title"><h3>Tarpinė lentelė</h3><span class="chip">${(state.players || []).length} žaidėjų</span></div>
+        <div class="lb-title"><h3>Taškai</h3><span class="chip">${(state.players || []).length} žaidėjų</span></div>
         <div class="p-lb-list">${lbRows(list, playerId, { topN: mobileRows(5) })}</div>
       </div>`;
     updateTimerBadge();

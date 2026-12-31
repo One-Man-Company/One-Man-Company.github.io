@@ -39,6 +39,7 @@
   let client = null;
   let hostConnected = false;
   let awaitingAdopt = false;
+  let adoptBest = null;
   let adoptTimer = null;
   let hostReady = false;
   let h = null;
@@ -109,7 +110,7 @@
       else if (!merged.question || merged.question.id !== q.id) merged.question = publicQ(q);
     }
     if (merged.phase === 'reveal' && !merged.reveal) merged.phase = 'lobby';
-    if (merged.phase === 'break' && !merged.break) merged.phase = 'lobby';
+    if (merged.phase === 'break') { merged.phase = 'lobby'; merged.break = null; merged.question = null; }
     if (merged.phase === 'final' && !merged.final) merged.phase = 'lobby';
     return merged;
   }
@@ -309,29 +310,7 @@
     if (h.phase === 'reveal') {
       const nextIndex = Number(h.qIndex) + 1;
       if (nextIndex >= totalQ()) { finishGame(); return; }
-      if (nextIndex % PER_STAGE === 0 && nextIndex < totalQ()) {
-        const completed = nextIndex / PER_STAGE;
-        const lb = makeLeaderboard();
-        h.phase = 'break';
-        h.stage = completed - 1;
-        h.break = { stageCompleted: completed, nextStage: completed + 1, nextQIndex: nextIndex, leaderboard: lb };
-        h.leaderboard = lb;
-        h.reveal = null;
-        h.question = null;
-        h.paused = false;
-        h.endsAt = null;
-        h.startedAt = null;
-        h.remainingMs = null;
-        h.autoNextAt = h.mode === 'auto' ? Date.now() + 15000 : null;
-        bump(); publishState(); renderHost();
-        return;
-      }
       beginQuestion(nextIndex);
-      return;
-    }
-    if (h.phase === 'break') {
-      const n = h.break && Number(h.break.nextQIndex);
-      if (Number.isInteger(n) && n < totalQ()) beginQuestion(n);
       return;
     }
   }
@@ -402,10 +381,19 @@
           publishHeartbeat();
           if (h && h.phase !== 'ended') {
             awaitingAdopt = true;
+            adoptBest = null;
             clearTimeout(adoptTimer);
             adoptTimer = setTimeout(() => {
-              if (awaitingAdopt) { awaitingAdopt = false; bump(); publishState(); publishHeartbeat(); }
-            }, 550);
+              if (!awaitingAdopt) return;
+              awaitingAdopt = false;
+              if (adoptBest && (Number(adoptBest.rev) || 0) > (Number(h.rev) || 0)) {
+                const best = adoptBest; adoptBest = null;
+                applyTakeover(best);
+              } else {
+                adoptBest = null;
+                bump(); publishState(); publishHeartbeat();
+              }
+            }, 900);
           } else {
             publishState();
           }
@@ -434,16 +422,17 @@
     els.hostLive.textContent = hostConnected ? 'LIVE' : 'BE RYŠIO';
   }
 
-  function handleTakeover(data) {
-    if (!data || !data._tvTakeover || !h) return;
+  function applyTakeover(data) {
     const dataRev = Number(data.rev) || 0;
-    if (dataRev <= (Number(h.rev) || 0)) return;
+    if (!data || dataRev <= (Number(h && h.rev) || 0)) return;
     awaitingAdopt = false;
+    adoptBest = null;
     if (adoptTimer) { clearTimeout(adoptTimer); adoptTimer = null; }
-    const keepHostId = h.hostId || data.hostId;
+    const keepHostId = (h && h.hostId) || data.hostId;
     h = normalizeRestored(data, room);
     h.hostId = data.hostId || keepHostId;
     delete h._tvTakeover;
+    delete h._tvAt;
     delete h.currentAnswers;
     if (h.phase === 'question' && h.question && data.currentAnswers && typeof data.currentAnswers === 'object') {
       answers = {};
@@ -454,6 +443,18 @@
     renderHost();
     publishState();
     publishHeartbeat();
+  }
+  function handleTakeover(data) {
+    if (!data || !data._tvTakeover || !h) return;
+    const dataRev = Number(data.rev) || 0;
+    if (dataRev <= (Number(h.rev) || 0)) return;
+    if (awaitingAdopt) {
+      const bestRev = adoptBest ? (Number(adoptBest.rev) || 0) : -1;
+      const bestAt = adoptBest ? (Number(adoptBest._tvAt) || 0) : -1;
+      if (!adoptBest || dataRev > bestRev || (dataRev === bestRev && (Number(data._tvAt) || 0) >= bestAt)) adoptBest = data;
+      return;
+    }
+    applyTakeover(data);
   }
 
   function handleJoin(d) {
@@ -530,7 +531,7 @@
       revealQuestion('time');
       return;
     }
-    if (h.mode === 'auto' && h.autoNextAt && !h.paused && (h.phase === 'reveal' || h.phase === 'break') && Date.now() >= h.autoNextAt) {
+    if (h.mode === 'auto' && h.autoNextAt && !h.paused && h.phase === 'reveal' && Date.now() >= h.autoNextAt) {
       h.autoNextAt = null;
       hostNext();
       return;
@@ -570,7 +571,7 @@
     const m = mode === 'auto' ? 'auto' : 'manual';
     if (h.mode === m) { syncModeUI(true); return; }
     h.mode = m;
-    if (m === 'auto' && (h.phase === 'reveal' || h.phase === 'break')) h.autoNextAt = Date.now() + 15000;
+    if (m === 'auto' && h.phase === 'reveal') h.autoNextAt = Date.now() + 15000;
     else if (m === 'manual') h.autoNextAt = null;
     bump(); publishState(); renderHost();
   }
@@ -585,17 +586,14 @@
       : 'Rankinis: pats spaudi „Kitas klausimas“';
   }
   function updateAutoNextButton() {
-    if (!h || h.mode !== 'auto' || !h.autoNextAt || !(h.phase === 'reveal' || h.phase === 'break')) return;
+    if (!h || h.mode !== 'auto' || !h.autoNextAt || h.phase !== 'reveal') return;
     const btn = els.ctrlActions && els.ctrlActions.querySelector('[data-action="next"]');
     if (!btn) return;
     const sec = Math.max(0, Math.ceil((h.autoNextAt - Date.now()) / 1000));
     if (h.phase === 'reveal') {
       const nextIndex = Number(h.qIndex) + 1;
       if (nextIndex >= totalQ()) btn.textContent = `🏆 Rezultatai po ${sec} s (arba spausk dabar)`;
-      else if (nextIndex % PER_STAGE === 0 && nextIndex < totalQ()) btn.textContent = `☕ Pertrauka po ${sec} s (arba spausk dabar)`;
       else btn.textContent = `⏭ Kitas klausimas po ${sec} s (arba spausk dabar)`;
-    } else if (h.phase === 'break') {
-      btn.textContent = `▶ Tęsti po ${sec} s (arba spausk dabar)`;
     }
   }
 
@@ -620,7 +618,7 @@
         ? 'Parodyk QR ekrane — žaidėjai jungiasi vardais. Paspausk „Pradėti žaidimą“, kai būsite pasiruošę.'
         : 'Dar niekas neprisijungė. Parodyk QR kodą ekrane arba telefone ir pakviesk žaidėjus.'}</div>`;
       actions = `<button class="btn btn-primary btn-lg" data-action="start">▶ Pradėti žaidimą</button>`;
-      hint = `<b>Pirmas klausimas prasidės iškart paspaudus.</b> ${totalQ()} klausimų · etapai po 20 · ${currentDurationSec()} sek. klausimui. Klausimų skaičių gali keisti tik dabar, prieš startą.`;
+      hint = `<b>Pirmas klausimas prasidės iškart paspaudus.</b> ${totalQ()} klausimų · ${currentDurationSec()} sek. klausimui. Klausimų skaičių gali keisti tik dabar, prieš startą.`;
       metricsAnswered = '—';
     } else if (phase === 'question') {
       phaseLabel = h.paused ? 'PAUZĖ' : 'KLAUSIMAS';
@@ -648,15 +646,6 @@
       hint = h.mode === 'auto'
         ? `<b>Automatinis režimas.</b> Lentelė su spėjimais ir 3/2/1 taškais lieka 15 s, tada kitas klausimas įsijungs pats. Gali spausti anksčiau.`
         : `Kitas klausimas: <b>${Number(h.qIndex) + 1 + 1} / ${totalQ()}</b>. Paspausk, kai žaidėjai pamatys kainą ir lentelę.`;
-    } else if (phase === 'break') {
-      const br = h.break || {};
-      phaseLabel = 'PERTRAUKA';
-      qnum = `po ${br.stageCompleted || 1} etapo`;
-      questionHTML = `<div class="ctrl-empty">☕ <b>${br.stageCompleted || 1} etapas baigtas.</b> Diskusijų pertrauka prieš ${br.nextStage || 2} etapą (klausimai ${Number(br.nextQIndex) + 1}–${Math.min(totalQ(), Number(br.nextQIndex) + PER_STAGE)}).</div>`;
-      actions = `<button class="btn btn-primary btn-lg" data-action="next">▶ Tęsti — ${br.nextStage || 2} etapas</button><button class="btn btn-ghost" data-action="pause">${h.paused ? '▶ Nuimti pauzę' : '⏸ Pauzė'}</button>`;
-      hint = h.mode === 'auto'
-        ? `<b>Automatinis režimas.</b> Pertrauka ekrane lieka 15 s, tada pats įsijungs ${br.nextStage || 2} etapas. Gali spausti „Tęsti“ anksčiau.`
-        : `<b>Pertrauka skirta pailsėti ir pasikalbėti.</b> Ekrane rodoma tarpinė lentelė. Kai būsite pasiruošę, spausk „Tęsti“. Pauzė dar labiau sustabdys ekraną.`;
     } else if (phase === 'final') {
       const fin = h.final || {};
       const lb = fin.leaderboard || h.leaderboard || [];
@@ -673,11 +662,9 @@
       // Label depends on what comes after this reveal
       if (nextBtn) {
         if (nextIndex >= totalQ()) nextBtn.textContent = '🏆 Rodyti galutinius rezultatus';
-        else if (nextIndex % PER_STAGE === 0 && nextIndex < totalQ()) nextBtn.textContent = `☕ Baigti ${nextIndex / PER_STAGE} etapą → pertrauka`;
         else nextBtn.textContent = 'Kitas klausimas →';
       }
       if (nextIndex >= totalQ()) hint = `<b>Paskutinis klausimas atsakytas.</b> Paspausk ir parodyk galutinę lentelę.`;
-      else if (nextIndex % PER_STAGE === 0 && nextIndex < totalQ()) hint = `<b>Po šio klausimo — pertrauka diskusijoms.</b> Paspausk, kad ekrane pasirodytų pertrauka ir tarpinė lentelė.`;
     }
 
     els.ctrlPhase.textContent = phaseLabel;
@@ -704,7 +691,6 @@
       const btn = els.ctrlActions.querySelector('[data-action="next"]');
       if (btn) {
         if (nextIndex >= totalQ()) btn.textContent = '🏆 Rodyti galutinius rezultatus';
-        else if (nextIndex % PER_STAGE === 0 && nextIndex < totalQ()) btn.textContent = `☕ Baigti ${nextIndex / PER_STAGE} etapą → pertrauka`;
         else btn.textContent = 'Kitas klausimas →';
       }
     }
