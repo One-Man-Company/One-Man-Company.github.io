@@ -404,7 +404,7 @@
             awaitingAdopt = true;
             clearTimeout(adoptTimer);
             adoptTimer = setTimeout(() => {
-              if (awaitingAdopt) { awaitingAdopt = false; publishState(); publishHeartbeat(); }
+              if (awaitingAdopt) { awaitingAdopt = false; bump(); publishState(); publishHeartbeat(); }
             }, 550);
           } else {
             publishState();
@@ -437,7 +437,7 @@
   function handleTakeover(data) {
     if (!data || !data._tvTakeover || !h) return;
     const dataRev = Number(data.rev) || 0;
-    if (dataRev < (Number(h.rev) || 0)) return;
+    if (dataRev <= (Number(h.rev) || 0)) return;
     awaitingAdopt = false;
     if (adoptTimer) { clearTimeout(adoptTimer); adoptTimer = null; }
     const keepHostId = h.hostId || data.hostId;
@@ -747,7 +747,7 @@
       if (client) {
         try { client.subscribe([T.join, T.answer, T.state], { qos: 0 }); } catch (e) {}
       }
-      bump(); publishState(); renderHost();
+      renderHost();
       try { history.replaceState(null, '', '?room=' + room); } catch (e) {}
     } else {
       room = GP.makeRoom();
