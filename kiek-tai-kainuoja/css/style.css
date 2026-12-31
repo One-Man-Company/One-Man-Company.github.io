@@ -1543,6 +1543,28 @@ img { max-width: 100%; }
   .screen-body .final-table-list.two-col { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; column-gap: 0; }
 }
 
+@media (max-width: 600px) {
+  .host-qr-card { padding: 8px 10px; gap: 10px; margin-top: 8px; }
+  .host-qr-image { flex: 0 0 84px; width: 84px; border-radius: 9px; }
+  .host-qr-info b { font-size: 26px; }
+  .host-qr-info small { font-size: 10px; line-height: 1.25; }
+  .host-qr-test { padding: 4px 7px; font-size: 10px; margin-top: 3px; }
+  .room-box { padding: 9px 11px; margin-bottom: 8px; }
+  .room-code-xl { font-size: 28px; margin-bottom: 4px; }
+  .room-box .btn-row { gap: 5px; }
+  .room-box .btn-sm { padding: 6px 8px; font-size: 10px; }
+  .ctrl-status-card { padding: 10px; margin-bottom: 8px; }
+  .ctrl-qname { font-size: 15px; margin-bottom: 2px; }
+  .ctrl-metric { padding: 6px 4px; }
+  .ctrl-metric b { font-size: 21px; }
+  .ctrl-empty { font-size: 11px; padding: 2px 0; line-height: 1.35; }
+  .ctrl-mini-board { margin-top: 8px; }
+  .ctrl-actions { margin-top: 8px; gap: 6px; }
+  .ctrl-actions .btn-lg { min-height: 48px !important; font-size: 15px; }
+  .duration-box { padding: 9px 10px; margin-bottom: 8px; }
+  .ctrl-end-btn { min-height: 36px; margin-top: 6px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }

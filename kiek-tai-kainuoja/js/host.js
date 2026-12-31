@@ -661,10 +661,10 @@
       metricsAnswered = `${(h.answeredIds || []).length}/${players.length}`;
       if (h.paused) {
         const sec = Math.ceil((Number(h.remainingMs) || 0) / 1000);
-        actions = `<button class="btn btn-primary btn-lg" data-action="pause">▶ Tęsti laiką</button><button class="btn btn-ghost btn-end" data-action="endGame">⏹ Baigti žaidimą</button>`;
+        actions = `<button class="btn btn-primary btn-lg" data-action="pause">▶ Tęsti laiką</button>`;
         hint = `<b>Pauzė.</b> Laikas sustabdytas ties ${sec} s. Žaidėjai negali siųsti atsakymų, ekranas rodo „Pauzė“. Paspausk „Tęsti laiką“, kai būsite pasiruošę.`;
       } else {
-        actions = `<button class="btn btn-coral btn-lg" data-action="revealNow">Parodyti atsakymus dabar</button><button class="btn btn-ghost" data-action="pause">⏸ Pauzė</button><button class="btn btn-ghost btn-end" data-action="endGame">⏹ Baigti žaidimą</button>`;
+        actions = `<button class="btn btn-coral btn-lg" data-action="revealNow">Parodyti atsakymus dabar</button><button class="btn btn-ghost" data-action="pause">⏸ Pauzė</button>`;
         hint = `<b>Kai atsakys visi žaidėjai arba baigsis ${currentDurationSec()} s, atsakymai parodomi automatiškai.</b> Norėdamas sustabdyti laiką diskusijai, spausk „Pauzė“.`;
       }
     } else if (phase === 'reveal') {
@@ -675,7 +675,7 @@
         questionHTML = `<img class="ctrl-thumb" src="${esc((q.images || [])[0] || '')}" alt=""><div class="ctrl-qtext"><p class="ctrl-qname">${esc(q.name)}</p><p class="ctrl-qmeta">Tikroji kaina: <b style="color:var(--gold)">${GP.formatEUR(rev.priceCents)}</b> · ${esc(rev.sourceName || 'pigu.lt')}</p></div>`;
       }
       metricsAnswered = `${rev.answeredCount || 0}/${players.length}`;
-      actions = `<button class="btn btn-primary btn-lg" data-action="next">Kitas klausimas →</button><button class="btn btn-ghost btn-end" data-action="endGame">⏹ Baigti žaidimą</button>`;
+      actions = `<button class="btn btn-primary btn-lg" data-action="next">Kitas klausimas →</button>`;
       hint = h.mode === 'auto'
         ? `<b>Automatinis režimas.</b> Lentelė su spėjimais ir 3/2/1 taškais lieka 15 s, tada kitas klausimas įsijungs pats. Gali spausti anksčiau.`
         : `Kitas klausimas: <b>${Number(h.qIndex) + 1 + 1} / ${totalQ()}</b>. Paspausk, kai žaidėjai pamatys kainą ir lentelę.`;
