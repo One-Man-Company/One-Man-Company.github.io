@@ -128,6 +128,54 @@
     return '';
   }
 
+  function fitRoster(listEl, count) {
+    if (!listEl) return;
+    if (!count) {
+      listEl.style.gridTemplateColumns = '';
+      listEl.style.removeProperty('--row-fs');
+      return;
+    }
+    const cols = count <= 8 ? 1 : count <= 24 ? 2 : count <= 45 ? 3 : 4;
+    const gap = count > 24 ? 4 : count > 12 ? 6 : 8;
+    const H = listEl.clientHeight || Math.max(320, window.innerHeight * 0.72);
+    const W = listEl.clientWidth || 900;
+    const rows = Math.ceil(count / cols);
+    const rowH = Math.max(16, (H - gap * (rows - 1)) / rows);
+    const names = Array.from(listEl.querySelectorAll('.tv-player-name'));
+    const maxLen = Math.max(4, ...names.map(n => (n.textContent || '').length));
+    const perCol = Math.max(120, (W - gap * (cols - 1)) / cols - 80);
+    const widthCap = (perCol / maxLen) * 1.45;
+    const fs = Math.max(10, Math.min(48, rowH * 0.48, widthCap));
+    listEl.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+    listEl.style.setProperty('--row-fs', fs.toFixed(1) + 'px');
+    listEl.style.setProperty('--row-gap', gap + 'px');
+  }
+
+  function fitBoardList(listEl, count) {
+    if (!listEl) return;
+    if (!count) { listEl.style.removeProperty('--board-fs'); return; }
+    const W = listEl.clientWidth || 300;
+    const gap = count > 16 ? 3 : 5;
+    const minColW = count > 22 ? 125 : 185;
+    const cols = count <= 10 ? 1 : Math.max(1, Math.min(4, Math.floor(W / minColW)));
+    const H = listEl.clientHeight || Math.max(300, window.innerHeight * 0.72);
+    const rows = Math.ceil(count / cols);
+    const rowH = Math.max(8, (H - gap * (rows - 1)) / rows);
+    const names = Array.from(listEl.querySelectorAll('.lb-name'));
+    const maxLen = Math.max(4, ...names.map(n => (n.textContent || '').length));
+    const perCol = Math.max(90, (W - gap * (cols - 1)) / cols);
+    const nonName = count > 10 ? 130 : 145;
+    const widthCap = (Math.max(40, perCol - nonName) / maxLen) * 1.45;
+    const base = count <= 10
+      ? Math.min(46, Math.max(16, rowH * 0.38), widthCap)
+      : Math.min(30, Math.max(10, rowH * 0.44), widthCap);
+    listEl.classList.toggle('board-grid', count > 10);
+    if (count > 10) listEl.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+    else listEl.style.removeProperty('grid-template-columns');
+    listEl.style.setProperty('--board-fs', base.toFixed(1) + 'px');
+    listEl.style.setProperty('--board-gap', gap + 'px');
+  }
+
   function sortByScore(list) {
     return (list || []).slice().sort((a, b) =>
       (Number(b.score) || 0) - (Number(a.score) || 0) ||
@@ -161,10 +209,11 @@
     const listEl = $('lobbyPlayers');
     if (countEl) countEl.textContent = String(players.length);
     if (listEl) {
-      listEl.className = 'tv-player-list' + (players.length > 8 ? ' cols-2' : '') + (players.length > 16 ? ' dense' : '');
+      listEl.className = 'tv-player-list';
       listEl.innerHTML = players.length
         ? players.map(p => `<div class="tv-player"><span class="dot" style="background:${GP.avatarColor(p.name)}">${esc(GP.initials(p.name))}</span><span class="tv-player-name">${esc(p.name)}</span></div>`).join('')
         : '<div class="tv-empty">Laukiame pirmo žaidėjo…</div>';
+      fitRoster(listEl, players.length);
     }
   }
 
@@ -199,6 +248,26 @@
       </div>`;
   }
 
+  function fitQuestionText() {
+    const info = els.views.question.querySelector('.screen-question-info');
+    if (!info) return;
+    const title = info.querySelector('.q-title');
+    if (!title) return;
+    title.style.removeProperty('font-size');
+    if (window.innerWidth < 761) return;
+    const H = info.clientHeight;
+    if (!H) return;
+    const facts = info.querySelector('.q-facts');
+    const prog = info.querySelector('.q-progress-row');
+    const contentH = () => title.scrollHeight + (facts ? facts.offsetHeight : 0) + (prog ? prog.offsetHeight : 0);
+    let size = parseFloat(getComputedStyle(title).fontSize) || 82;
+    let guard = 0;
+    while (contentH() + 40 > H && size > 36 && guard++ < 25) {
+      size -= 3;
+      title.style.setProperty('font-size', size.toFixed(1) + 'px', 'important');
+    }
+  }
+
   function updateQuestionDynamics() {
     if (!state || state.phase !== 'question') return;
     const ans = $('screenAnswered');
@@ -211,11 +280,13 @@
     const board = $('screenBoardList');
     if (board) {
       const desk = sortByScore(state.players || []);
-      board.className = 'board-list tv-board-list' + (desk.length > 10 ? ' cols-2' : '') + (desk.length > 20 ? ' dense' : '');
+      board.className = 'board-list tv-board-list';
       board.innerHTML = desk.length
         ? boardRows(desk, { hideGain: true })
         : '<div class="tv-empty">Laukiame žaidėjų…</div>';
+      fitBoardList(board, desk.length);
     }
+    fitQuestionText();
   }
 
   function renderQuestion() {
@@ -237,7 +308,6 @@
     const rev = state.reveal || {};
     const q = state.question || {};
     const results = sortByScore(rev.results || []);
-    const cols = listCols(results.length);
     const rows = boardRows(results, { showDiff: false });
     const thumb = (q.images || [])[0] || '';
     els.views.reveal.innerHTML = `
@@ -246,7 +316,7 @@
           <h2>TAŠKAI</h2>
           <span class="chip chip-gold">${Number(state.qIndex) + 1} / 100</span>
         </div>
-        <div class="board-list tv-board-list${cols}${results.length > 10 ? ' show-sub' : ''}">${rows || '<div class="tv-empty">Nėra rezultatų.</div>'}</div>
+        <div class="board-list tv-board-list${results.length > 10 ? ' show-sub' : ''}" id="revealBoardList">${rows || '<div class="tv-empty">Nėra rezultatų.</div>'}</div>
       </div>
       <div class="reveal-panel">
         <div class="price-banner">
@@ -268,6 +338,7 @@
           </div>
         </div>
       </div>`;
+    fitBoardList($('revealBoardList'), results.length);
     GP.preloadImage(rev.proof || '');
     preloadIndexRange((Number(state.qIndex) || 0) + 1, 3);
   }
@@ -453,6 +524,20 @@
       }
     })
     .catch(() => {});
+
+  let refitTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(refitTimer);
+    refitTimer = setTimeout(() => {
+      if (!state) return;
+      if (state.phase === 'lobby') { const lp = $('lobbyPlayers'); if (lp) fitRoster(lp, lp.querySelectorAll('.tv-player').length); }
+      if (state.phase === 'question') { const qb = $('screenBoardList'); fitBoardList(qb, qb ? qb.querySelectorAll('.lb-row').length : 0); fitQuestionText(); }
+      if (state.phase === 'reveal') {
+        const b = $('revealBoardList');
+        if (b) fitBoardList(b, b.querySelectorAll('.lb-row').length);
+      }
+    }, 120);
+  });
 
   if (!hasStateOnce) {
     showWait('LAUKIAMA ORGANIZATORIAUS', room

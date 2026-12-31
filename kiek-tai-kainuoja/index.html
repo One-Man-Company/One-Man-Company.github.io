@@ -4,20 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b0d15">
-  <title>Kiek tai kainuoja?!</title>
-  <script>
-  (function () {
-    var qs = new URLSearchParams(location.search);
-    var mobileUA = /Mobi|Android|iPhone|iPad|iPod|Windows Phone/i.test(navigator.userAgent || '');
-    var coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-    var tvParam = qs.get('tv') === '1';
-    var bigScreen = window.innerWidth >= 1024 && window.innerHeight >= 600 && !mobileUA && !coarse;
-    var dest = (tvParam || bigScreen) ? 'screen.html' : 'about.html';
-    location.replace(dest + location.search + location.hash);
-  })();
-  </script>
+  <title>TV ekranas · Kiek tai kainuoja?!</title>
+  <meta http-equiv="refresh" content="0; url=screen.html">
+  <script>location.replace('screen.html' + location.search + location.hash);</script>
 </head>
 <body style="margin:0;background:#080a12;color:#f6f2e8;font-family:Arial,sans-serif;display:grid;place-items:center;height:100vh">
-  <p>Kraunama… <a href="about.html" style="color:#ffcb45">Prisijungti prie žaidimo</a> · <a href="screen.html" style="color:#ffcb45">TV ekranas</a></p>
+  <p>Atidaromas TV ekranas…</p>
 </body>
 </html>
