@@ -77,6 +77,8 @@ img { max-width: 100%; }
 .btn-mint:active { box-shadow: 0 2px 0 #21875a; transform: translateY(3px); }
 .btn-ghost { background: rgba(255,255,255,.045); border-color: var(--line-strong); color: var(--ink); }
 .btn-ghost:hover { background: rgba(255,255,255,.085); }
+.btn-end { color: #ffb3b5; border-color: rgba(255,123,127,.45); }
+.btn-end:hover { background: rgba(255,123,127,.12); }
 .btn-dark { background: #0f111c; border-color: var(--line); color: var(--ink); }
 .btn-lg { border-radius: 18px; padding: 18px 24px; font-size: 19px; min-height: 60px; }
 .btn-sm { min-height: 38px; padding: 8px 12px; border-radius: 10px; font-size: 13px; }
