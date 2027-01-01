@@ -12,7 +12,7 @@
   GP.DISCOVERY_TOPIC = GP.TOPIC_ROOT + '/_directory';
   GP.BROKER = 'wss://broker.hivemq.com:8884/mqtt';
   GP.BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
-  GP.RELAY_URL = 'wss://zoltanas.tail4bbf34.ts.net:9005/ws';
+  GP.RELAY_URL = 'wss://zoltanas.tail4bbf34.ts.net:10000/ws';
 
   GP.topics = function (room) {
     const base = GP.TOPIC_ROOT + '/' + String(room || '').toUpperCase();
