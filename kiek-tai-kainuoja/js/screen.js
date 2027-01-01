@@ -43,6 +43,7 @@
   let fbAfterRevealAt = 0;
   let fbAfterBreakAt = 0;
   let fbReassertTimer = 0;
+  window.__sdbg = { states: 0, skipped: 0, reassert: 0, render: 0, lastRev: 0, phase: '', lastKind: '' };
 
   function tvSaveRoom(r) { try { if (r) localStorage.setItem('gp_tv_room', r); } catch (e) {} }
   function cacheTvState(raw) {
@@ -768,7 +769,7 @@
 
   function renderState() {
     if (!state) return;
-    const phase = state.phase;
+    const phase = state.phase; window.__sdbg.render++; window.__sdbg.phase = phase;
     applyManyLayout();
     if (phase === 'ended') {
       setView(null);
@@ -863,7 +864,8 @@
     if (topic === T.join) { if (fbActingNow()) fbHandleJoin(data); return; }
     if (topic === T.answer) { if (fbActingNow()) fbHandleAnswer(data); return; }
     if (topic === T.state) {
-      lastHostSeen = Date.now();
+      lastHostSeen = Date.now(); window.__sdbg.states++; window.__sdbg.lastKind = 'state';
+      try { const rv = (JSON.parse(payload.toString()).rev || 0); window.__sdbg.lastRev = Math.max(window.__sdbg.lastRev, rv); } catch(e){}
       if (state) {
         const dr = Number(data.rev || 0), sr = Number(state.rev || 0);
         if (dr < sr || (!data._tvTakeover && dr === sr && data.phase !== state.phase && !(hasStateOnce && data.phase === state.phase))) {
@@ -872,6 +874,7 @@
             clearTimeout(fbReassertTimer);
             fbReassertTimer = setTimeout(() => { fbReassertTimer = 0; if (state) fbPublish(true); }, 120);
           }
+          window.__sdbg.skipped++; window.__sdbg.lastKind = 'skip:' + data.rev + ':' + data.phase + ':vs:' + (state ? state.rev : '') + ':' + (state ? state.phase : '');
           updateFrame(); return;
         }
       }
