@@ -283,7 +283,6 @@
     const wrapper = {
       connected: false,
       relay: true,
-      dbg: { connects: 0, closes: 0, msgs: 0, url: '', err: '' },
       on(ev, fn) { (listeners[ev] || (listeners[ev] = [])).push(fn); return wrapper; },
       subscribe(topics, opts) {
         const arr = Array.isArray(topics) ? topics : [topics];
@@ -342,21 +341,20 @@
     function attachSocket() {
       ws.onopen = () => {
         if (closedByUser) { try { ws.close(); } catch (e) {} return; }
-        connected = true; wrapper.connected = true; wrapper.dbg.connects++; wrapper.dbg.url = currentUrl;
+        connected = true; wrapper.connected = true;
         if (subs.size) send({ op: 'sub', topics: Array.from(subs.keys()) });
         emit('connect');
       };
       ws.onmessage = (ev) => {
         let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
         if (!m || m.op !== 'msg') return;
-        wrapper.dbg.msgs++;
         const pl = String(m.payload == null ? '' : m.payload);
         emit('message', m.topic, pl);
       };
-      ws.onerror = (e) => { wrapper.dbg.err = 'ws_error'; };
+      ws.onerror = () => { /* close event follows */ };
       ws.onclose = () => {
         const was = connected;
-        connected = false; wrapper.connected = false; wrapper.dbg.closes++;
+        connected = false; wrapper.connected = false;
         if (was) { emit('offline'); emit('close'); }
         if (!closedByUser) { emit('reconnect'); scheduleReconnect(600); }
       };
