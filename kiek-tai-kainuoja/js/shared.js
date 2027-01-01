@@ -12,7 +12,8 @@
   GP.DISCOVERY_TOPIC = GP.TOPIC_ROOT + '/_directory';
   GP.BROKER = 'wss://broker.hivemq.com:8884/mqtt';
   GP.BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
-  GP.RELAY_URL = 'wss://zoltanas.tail4bbf34.ts.net:10000/ws';
+  GP.RELAY_URL = 'wss://thanks-scheduled-economies-practical.trycloudflare.com/ws';
+  GP.RELAY_CONFIG = 'relay-config.json';
 
   GP.topics = function (room) {
     const base = GP.TOPIC_ROOT + '/' + String(room || '').toUpperCase();
@@ -271,6 +272,7 @@
     const listeners = {};
     const subs = new Map();
     let ws = null, connected = false, closedByUser = false, reconnectTimer = 0;
+    let currentUrl = GP.RELAY_URL, urlFetchedAt = 0, resolving = false;
     function emit(ev, ...args) {
       (listeners[ev] || []).slice().forEach(fn => { try { fn(...args); } catch (e) {} });
     }
@@ -309,14 +311,34 @@
       if (closedByUser || reconnectTimer) return;
       reconnectTimer = setTimeout(() => { reconnectTimer = 0; open(); }, ms || 600);
     }
+    async function refreshRelayUrl() {
+      if (resolving || Date.now() - urlFetchedAt < 2500) return;
+      resolving = true; urlFetchedAt = Date.now();
+      try {
+        if (GP.RELAY_CONFIG && typeof fetch !== 'undefined') {
+          const r = await fetch(GP.RELAY_CONFIG + '?t=' + Date.now(), { cache: 'no-store' });
+          if (r.ok) {
+            const j = await r.json();
+            if (j && typeof j.url === 'string' && /^wss?:\/\//.test(j.url)) currentUrl = j.url;
+          }
+        }
+      } catch (e) { /* keep currentUrl */ }
+      resolving = false;
+    }
     function open() {
       if (closedByUser) return;
       if (typeof WebSocket === 'undefined') { emit('error', new Error('WebSocket unavailable')); return; }
-      try {
-        ws = new WebSocket(GP.RELAY_URL + '?cid=' + encodeURIComponent(clientId));
-      } catch (e) {
-        emit('error', e); scheduleReconnect(900); return;
-      }
+      refreshRelayUrl().finally(() => {
+        if (closedByUser) return;
+        try {
+          ws = new WebSocket(currentUrl + '?cid=' + encodeURIComponent(clientId));
+        } catch (e) {
+          emit('error', e); scheduleReconnect(900); return;
+        }
+        attachSocket();
+      });
+    }
+    function attachSocket() {
       ws.onopen = () => {
         if (closedByUser) { try { ws.close(); } catch (e) {} return; }
         connected = true; wrapper.connected = true;
