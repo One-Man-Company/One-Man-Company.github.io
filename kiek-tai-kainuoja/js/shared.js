@@ -12,6 +12,7 @@
   GP.DISCOVERY_TOPIC = GP.TOPIC_ROOT + '/_directory';
   GP.BROKER = 'wss://broker.hivemq.com:8884/mqtt';
   GP.BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
+  GP.RELAY_URL = 'wss://zoltanas.tail4bbf34.ts.net:9005/ws';
 
   GP.topics = function (room) {
     const base = GP.TOPIC_ROOT + '/' + String(room || '').toUpperCase();
@@ -175,7 +176,7 @@
     if (q.proof) GP.preloadImage(q.proof);
   };
 
-  GP.connectMQTT = function (clientId, handlers) {
+  GP.connectMQTTLegacy = function (clientId, handlers) {
     if (typeof mqtt === 'undefined') throw new Error('MQTT biblioteka neįkelta');
     const subs = new Map();
     const listeners = {};
@@ -264,6 +265,90 @@
       Object.keys(map).forEach(k => { if (handlers[k]) wrapper.on(map[k], handlers[k]); });
     }
     return wrapper;
+  };
+
+  GP.connectRelay = function (clientId, handlers) {
+    const listeners = {};
+    const subs = new Map();
+    let ws = null, connected = false, closedByUser = false, reconnectTimer = 0;
+    function emit(ev, ...args) {
+      (listeners[ev] || []).slice().forEach(fn => { try { fn(...args); } catch (e) {} });
+    }
+    function send(obj) {
+      if (!connected || !ws || ws.readyState !== 1) return false;
+      try { ws.send(JSON.stringify(obj)); return true; } catch (e) { return false; }
+    }
+    const wrapper = {
+      connected: false,
+      relay: true,
+      on(ev, fn) { (listeners[ev] || (listeners[ev] = [])).push(fn); return wrapper; },
+      subscribe(topics, opts) {
+        const arr = Array.isArray(topics) ? topics : [topics];
+        const o = opts || { qos: 0 };
+        arr.forEach(t => subs.set(t, o));
+        if (connected) send({ op: 'sub', topics: arr });
+      },
+      unsubscribe(topics) {
+        const arr = Array.isArray(topics) ? topics : [topics];
+        arr.forEach(t => subs.delete(t));
+        if (connected) send({ op: 'unsub', topics: arr });
+      },
+      publish(topic, payload, opts) {
+        const o = opts || { qos: 0 };
+        let pl = payload;
+        if (typeof pl !== 'string') { try { pl = JSON.stringify(pl); } catch (e) { pl = String(pl); } }
+        return send({ op: 'pub', topic: String(topic), payload: pl, retain: !!o.retain });
+      },
+      end(force) {
+        closedByUser = true;
+        clearTimeout(reconnectTimer);
+        if (ws) { try { ws.close(); } catch (e) {} }
+      }
+    };
+    function scheduleReconnect(ms) {
+      if (closedByUser || reconnectTimer) return;
+      reconnectTimer = setTimeout(() => { reconnectTimer = 0; open(); }, ms || 600);
+    }
+    function open() {
+      if (closedByUser) return;
+      if (typeof WebSocket === 'undefined') { emit('error', new Error('WebSocket unavailable')); return; }
+      try {
+        ws = new WebSocket(GP.RELAY_URL + '?cid=' + encodeURIComponent(clientId));
+      } catch (e) {
+        emit('error', e); scheduleReconnect(900); return;
+      }
+      ws.onopen = () => {
+        if (closedByUser) { try { ws.close(); } catch (e) {} return; }
+        connected = true; wrapper.connected = true;
+        if (subs.size) send({ op: 'sub', topics: Array.from(subs.keys()) });
+        emit('connect');
+      };
+      ws.onmessage = (ev) => {
+        let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+        if (!m || m.op !== 'msg') return;
+        const pl = String(m.payload == null ? '' : m.payload);
+        emit('message', m.topic, pl);
+      };
+      ws.onerror = () => { /* close event follows */ };
+      ws.onclose = () => {
+        const was = connected;
+        connected = false; wrapper.connected = false;
+        if (was) { emit('offline'); emit('close'); }
+        if (!closedByUser) { emit('reconnect'); scheduleReconnect(600); }
+      };
+    }
+    if (handlers) {
+      const map = { onConnect: 'connect', onReconnect: 'reconnect', onOffline: 'offline', onClose: 'close', onError: 'error' };
+      Object.keys(map).forEach(k => { if (handlers[k]) wrapper.on(map[k], handlers[k]); });
+    }
+    open();
+    return wrapper;
+  };
+
+  // Primary realtime transport is our dedicated low-latency relay; legacy public MQTT remains available as fallback only if WebSocket is unavailable.
+  GP.connectMQTT = function (clientId, handlers) {
+    if (GP.RELAY_URL && typeof WebSocket !== 'undefined') return GP.connectRelay(clientId, handlers);
+    return GP.connectMQTTLegacy(clientId, handlers);
   };
 
   GP.makeQR = function (text, sizePx) {

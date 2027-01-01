@@ -26,6 +26,7 @@
   const DURATION_MS = 30000;
   const MIN_DURATION_S = 5, MAX_DURATION_S = 300;
   const TOTAL = 100, PER_STAGE = 20, STAGES = 5, MIN_TOTAL_Q = 5;
+  const REVEAL_GRACE_MS = 800;
   function totalQ() { return Math.max(MIN_TOTAL_Q, Math.min(TOTAL, Math.round(Number(h && h.totalQuestions) || TOTAL))); }
   function clampTotal(v) { return Math.max(MIN_TOTAL_Q, Math.min(TOTAL, Math.round(Number(v) || TOTAL))); }
 
@@ -141,9 +142,10 @@
     GP.publishJSON(client, T.hb, { hostId: h.hostId, room, ts: Date.now() });
     GP.publishJSON(client, GP.DISCOVERY_TOPIC, { room, hostId: h.hostId, phase: h.phase, ts: Date.now() });
   }
-  function sendNotice(to, type) {
+  function sendNotice(to, type, extra) {
     if (!client || !T) return;
-    GP.publishJSON(client, T.notice, { to, type });
+    const msg = Object.assign({ to, type, ts: Date.now() }, extra || {});
+    GP.publishJSON(client, T.notice, msg, { qos: 1 });
   }
 
   // Same-device organiser also playing as a player: if the player tab's join broadcast was
@@ -164,6 +166,12 @@
     publishState();
     renderHost();
     return true;
+  }
+
+  let stateBroadcastTimer = 0;
+  function scheduleStateBroadcast(ms) {
+    if (stateBroadcastTimer) return;
+    stateBroadcastTimer = setTimeout(() => { stateBroadcastTimer = 0; publishState(); }, ms || 120);
   }
 
   // ---------- derived ----------
@@ -223,6 +231,7 @@
 
   function revealQuestion(reason) {
     if (!h || h.phase !== 'question') return;
+    if (stateBroadcastTimer) { clearTimeout(stateBroadcastTimer); stateBroadcastTimer = 0; }
     const q = questions[h.qIndex];
     if (!q) return;
     const ans = answers[q.id] || {};
@@ -392,13 +401,18 @@
     setupRoomUI();
     try { history.replaceState(null, '', '?room=' + room); } catch (e) {}
     if (client) {
-      try { client.subscribe([T.join, T.answer, T.state], { qos: 0 }); } catch (e) {}
+      subscribeHost();
     }
     bump(); publishState(); publishHeartbeat(); renderHost();
     GP.toast('Sukurtas naujas kambarys ' + room, 'ok');
   }
 
   // ---------- MQTT ----------
+  function subscribeHost() {
+    if (!client || !T) return;
+    try { client.subscribe([T.join, T.answer], { qos: 1 }); } catch (e) {}
+    try { client.subscribe([T.state], { qos: 0 }); } catch (e) {}
+  }
   function ensureClient() {
     if (client) return;
     client = GP.connectMQTT('gp-host-' + GP.uuid().slice(0, 14), {
@@ -523,18 +537,26 @@
     if (h.phase !== 'question' || h.paused || !h.question) return;
     const q = questions[h.qIndex];
     if (!q || d.qid !== q.id) return;
-    if (Date.now() > h.endsAt + 250) return;
+    // Trust the player's remaining time at click (clock-skew safe); allow late delivery during the grace window.
+    const sentRem = Number(d.sentRemainingMs);
+    const withinTime = Number.isFinite(sentRem) ? sentRem >= -150 : (Date.now() <= h.endsAt + REVEAL_GRACE_MS);
+    if (!withinTime) return;
     const pid = String(d.playerId || '');
     if (!h.players.some(p => p.id === pid)) return;
     const cents = Number(d.guessCents);
     if (!Number.isInteger(cents) || cents < 1 || cents > 9999999) return;
     if (!answers[q.id]) answers[q.id] = {};
-    if (answers[q.id][pid]) return;
+    if (answers[q.id][pid]) {
+      // Duplicate retry: acknowledge again so the player stops resending.
+      sendNotice(pid, 'answer_ack', { qid: q.id, guessCents: answers[q.id][pid].guessCents });
+      return;
+    }
     answers[q.id][pid] = { guessCents: cents, ts: Date.now() };
     if (!h.answeredIds.includes(pid)) h.answeredIds.push(pid);
+    sendNotice(pid, 'answer_ack', { qid: q.id, guessCents: cents });
     const all = h.players.length > 0 && h.players.every(p => answers[q.id][p.id]);
     if (all) { revealQuestion('all'); return; }
-    bump(); publishState(); renderHost();
+    bump(); renderHost(); scheduleStateBroadcast(120);
   }
 
   // ---------- host UI ----------
@@ -556,7 +578,7 @@
 
   function hostTick() {
     if (endingGame || !hostReady || !h) return;
-    if (h.phase === 'question' && !h.paused && h.endsAt && Date.now() >= h.endsAt) {
+    if (h.phase === 'question' && !h.paused && h.endsAt && Date.now() >= h.endsAt + REVEAL_GRACE_MS) {
       revealQuestion('time');
       return;
     }
@@ -765,7 +787,7 @@
       setupRoomUI();
       ensureClient();
       if (client) {
-        try { client.subscribe([T.join, T.answer, T.state], { qos: 0 }); } catch (e) {}
+        subscribeHost();
       }
       renderHost();
       try { history.replaceState(null, '', '?room=' + room); } catch (e) {}
@@ -778,7 +800,7 @@
       setupRoomUI();
       ensureClient();
       if (client) {
-        try { client.subscribe([T.join, T.answer, T.state], { qos: 0 }); } catch (e) {}
+        subscribeHost();
       }
       bump(); publishState(); renderHost();
       try { history.replaceState(null, '', '?room=' + room); } catch (e) {}

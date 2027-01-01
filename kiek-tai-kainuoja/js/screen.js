@@ -102,7 +102,7 @@
     els.pause.classList.remove('show');
     showWait('LAUKIAMA ORGANIZATORIAUS', 'Nuskenuok QR kodu ir atidaryk valdymą telefone');
     if (client) {
-      try { client.subscribe([T.state, T.hb, T.join, T.answer], { qos: 0 }); } catch (e) {}
+      try { client.subscribe([T.join, T.answer], { qos: 1 }); client.subscribe([T.state, T.hb], { qos: 0 }); } catch (e) {}
     }
   }
 
@@ -587,8 +587,8 @@
     }
     updateFrame();
   }
-  function fbSendNotice(to, type) {
-    if (client && T) GP.publishJSON(client, T.notice, { to, type });
+  function fbSendNotice(to, type, extra) {
+    if (client && T) GP.publishJSON(client, T.notice, Object.assign({ to, type, ts: Date.now() }, extra || {}), { qos: 1 });
   }
   function fbHandleJoin(d) {
     if (!fbActingNow() || !state) return;
@@ -618,13 +618,18 @@
   function fbHandleAnswer(d) {
     if (!fbActingNow() || !state || state.phase !== 'question' || state.paused || !state.question) return;
     if (d.qid !== state.question.id) return;
-    if (GP.remainingMs(state) <= 0) return;
+    const sentRem = Number(d.sentRemainingMs);
+    const withinTime = Number.isFinite(sentRem) ? sentRem >= -150 : (GP.remainingMs(state) > -800);
+    if (!withinTime) return;
     const pid = String(d.playerId || '');
     if (!(state.players || []).some(p => p.id === pid)) return;
     const cents = Number(d.guessCents);
     if (!Number.isInteger(cents) || cents < 1 || cents > 9999999) return;
     if (!state.currentAnswers || typeof state.currentAnswers !== 'object') state.currentAnswers = {};
-    if (state.currentAnswers[pid]) return;
+    if (state.currentAnswers[pid]) {
+      if (typeof fbSendNotice === 'function') fbSendNotice(pid, 'answer_ack');
+      return;
+    }
     state.currentAnswers[pid] = { guessCents: cents, ts: Date.now() };
     if (!Array.isArray(state.answeredIds)) state.answeredIds = [];
     if (!state.answeredIds.includes(pid)) state.answeredIds.push(pid);
@@ -719,7 +724,7 @@
     if (!fbSilent()) { fbAfterRevealAt = 0; fbAfterBreakAt = 0; return; }
     if (!questionBank || !questionBank.length) return;
     if (state.phase === 'question') {
-      if (!state.paused && GP.remainingMs(state) <= 0) fbReveal('time');
+      if (!state.paused && GP.remainingMs(state) <= -800) fbReveal('time');
     } else if (state.phase === 'reveal') {
       if (state.mode === 'auto' && state.autoNextAt) {
         if (GP.autoRemainingMs(state) <= 0) fbAdvance();
@@ -837,7 +842,7 @@
     onConnect() {
       // Always listen for the active organiser room; a TV page opened with no room/keyboard follows it.
       client.subscribe(GP.DISCOVERY_TOPIC, { qos: 0 });
-      if (T) client.subscribe([T.state, T.hb, T.join, T.answer], { qos: 0 });
+      if (T) { client.subscribe([T.join, T.answer], { qos: 1 }); client.subscribe([T.state, T.hb], { qos: 0 }); }
       if (!hasStateOnce) {
         showWait('LAUKIAMA ORGANIZATORIAUS', room
           ? 'Nuskenuok QR kodu ir atidaryk valdymą telefone'

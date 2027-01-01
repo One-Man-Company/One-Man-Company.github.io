@@ -54,14 +54,16 @@
     const now = Date.now();
     if (!force && now - lastJoinAttempt < 700) return;
     lastJoinAttempt = now;
-    GP.publishJSON(client, T.join, { room, playerId, name: GP.cleanName(wantName), ts: now });
+    GP.publishJSON(client, T.join, { room, playerId, name: GP.cleanName(wantName), ts: now }, { qos: 1 });
   }
 
   function publishAnswer(pa) {
     if (!connected || !state || state.phase !== 'question') return;
+    if (pa._acked) return;
     GP.publishJSON(client, T.answer, {
-      room, playerId, qid: pa.qid, guessCents: pa.guessCents, ts: pa.ts, name: wantName
-    });
+      room, playerId, qid: pa.qid, guessCents: pa.guessCents, ts: pa.ts, name: wantName,
+      sentRemainingMs: Number.isFinite(Number(pa.sentRemainingMs)) ? Number(pa.sentRemainingMs) : GP.remainingMs(state)
+    }, { qos: 1 });
     pa._lastSent = Date.now();
   }
 
@@ -305,7 +307,7 @@
         if (ge) ge.textContent = 'Nėra ryšio. Bandome jungtis iš naujo…';
         return;
       }
-      pendingAnswer = { qid: state.question.id, guessCents: cents, ts: Date.now(), _lastSent: 0 };
+      pendingAnswer = { qid: state.question.id, guessCents: cents, ts: Date.now(), sentRemainingMs: GP.remainingMs(state), _lastSent: 0 };
       publishAnswer(pendingAnswer);
       updateQuestionDynamic();
     });
@@ -504,8 +506,10 @@
       connected = true;
       hasConnectedOnce = true;
       showConn(false);
-      client.subscribe([T.state, T.notice, T.hb], { qos: 0 });
+      client.subscribe([T.state, T.hb], { qos: 0 });
+      client.subscribe([T.notice], { qos: 1 });
       if (joined || wantJoin) publishJoin(true);
+      if (joined && pendingAnswer && state && state.phase === 'question' && !state.paused) publishAnswer(pendingAnswer);
       if (!joined) showJoinPanel();
       else if (state) renderState();
     },
@@ -525,7 +529,12 @@
       return;
     }
     if (topic === T.notice) {
-      if (data.to !== playerId || joined) return;
+      if (data.to !== playerId) return;
+      if (data.type === 'answer_ack') {
+        if (pendingAnswer && pendingAnswer.qid === data.qid) pendingAnswer._acked = true;
+        return;
+      }
+      if (joined) return;
       if (data.type === 'name_taken') {
         rejected = true; wantJoin = false;
         setJoinError('Toks vardas jau užimtas. Pridėk pavardę arba skaičių.');
@@ -590,9 +599,10 @@
       if (state.phase === 'question') {
         updateQuestionDynamic();
         if (pendingAnswer && pendingAnswer.qid === state.question.id && connected
+            && !pendingAnswer._acked
             && !(state.answeredIds || []).includes(playerId)
-            && !state.paused && GP.remainingSec(state) > 0
-            && Date.now() - (pendingAnswer._lastSent || 0) > 850) {
+            && !state.paused
+            && Date.now() - (pendingAnswer._lastSent || 0) > 400) {
           publishAnswer(pendingAnswer);
         }
       }
