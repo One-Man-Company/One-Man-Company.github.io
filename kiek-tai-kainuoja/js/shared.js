@@ -12,7 +12,7 @@
   GP.DISCOVERY_TOPIC = GP.TOPIC_ROOT + '/_directory';
   GP.BROKER = 'wss://broker.hivemq.com:8884/mqtt';
   GP.BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
-  GP.RELAY_URL = 'wss://thanks-scheduled-economies-practical.trycloudflare.com/ws';
+  GP.RELAY_URL = 'wss://backed-medicine-only-negotiations.trycloudflare.com/ws';
   GP.RELAY_CONFIG = 'relay-config.json';
 
   GP.topics = function (room) {
