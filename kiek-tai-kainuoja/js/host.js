@@ -43,6 +43,7 @@
   let adoptBest = null;
   let endingGame = false;
   const FRESH_START = new URLSearchParams(location.search).has('new');
+  window.__hdbg = { connect: 0, offline: 0, close: 0, answerMsg: 0, accepted: 0, reject: {} };
   let lastLocalAdopt = 0;
   let adoptTimer = null;
   let hostReady = false;
@@ -422,6 +423,7 @@
     if (client) return;
     client = GP.connectMQTT('gp-host-' + GP.uuid().slice(0, 14), {
       onConnect() {
+        window.__hdbg.connect++;
         hostConnected = true;
         updateHostLive();
         if (hostReady && T) {
@@ -460,6 +462,7 @@
       if (data.room && GP.cleanRoom(data.room) !== room) return;
       if (topic === T.state) { handleTakeover(data); return; }
       if (topic !== T.join && topic !== T.answer) return;
+      if (topic === T.answer) window.__hdbg.answerMsg++;
       if (topic === T.join) handleJoin(data);
       else if (topic === T.answer) handleAnswer(data);
     });
@@ -539,20 +542,22 @@
   }
 
   function handleAnswer(d) {
-    if (h.phase !== 'question' || h.paused || !h.question) return;
+    const rej = (k) => { window.__hdbg.reject[k] = (window.__hdbg.reject[k] || 0) + 1; };
+    if (h.phase !== 'question' || h.paused || !h.question) { rej('phase'); return; }
     const q = questions[h.qIndex];
-    if (!q || d.qid !== q.id) return;
+    if (!q || d.qid !== q.id) { rej('qid'); return; }
     // Trust the player's remaining time at click (clock-skew safe); allow late delivery during the grace window.
     const sentRem = Number(d.sentRemainingMs);
     const withinTime = Number.isFinite(sentRem) ? sentRem >= -150 : (Date.now() <= h.endsAt + REVEAL_GRACE_MS);
-    if (!withinTime) return;
+    if (!withinTime) { rej('time'); return; }
     const pid = String(d.playerId || '');
-    if (!h.players.some(p => p.id === pid)) return;
+    if (!h.players.some(p => p.id === pid)) { rej('player'); return; }
     const cents = Number(d.guessCents);
-    if (!Number.isInteger(cents) || cents < 1 || cents > 9999999) return;
+    if (!Number.isInteger(cents) || cents < 1 || cents > 9999999) { rej('cents'); return; }
     if (!answers[q.id]) answers[q.id] = {};
-    if (answers[q.id][pid]) return; // duplicate retry, already counted
+    if (answers[q.id][pid]) { rej('dup'); return; } // duplicate retry, already counted
     answers[q.id][pid] = { guessCents: cents, ts: Date.now() };
+    window.__hdbg.accepted++;
     if (!h.answeredIds.includes(pid)) h.answeredIds.push(pid);
     const all = h.players.length > 0 && h.players.every(p => answers[q.id][p.id]);
     if (all) { revealQuestion('all'); return; }
