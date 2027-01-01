@@ -619,7 +619,7 @@
     if (!fbActingNow() || !state || state.phase !== 'question' || state.paused || !state.question) return;
     if (d.qid !== state.question.id) return;
     const sentRem = Number(d.sentRemainingMs);
-    const withinTime = Number.isFinite(sentRem) ? sentRem >= -150 : (GP.remainingMs(state) > -800);
+    const withinTime = Number.isFinite(sentRem) ? sentRem >= -150 : (GP.remainingMs(state) > -2200);
     if (!withinTime) return;
     const pid = String(d.playerId || '');
     if (!(state.players || []).some(p => p.id === pid)) return;
@@ -724,7 +724,7 @@
     if (!fbSilent()) { fbAfterRevealAt = 0; fbAfterBreakAt = 0; return; }
     if (!questionBank || !questionBank.length) return;
     if (state.phase === 'question') {
-      if (!state.paused && GP.remainingMs(state) <= -800) fbReveal('time');
+      if (!state.paused && GP.remainingMs(state) <= -2200) fbReveal('time');
     } else if (state.phase === 'reveal') {
       if (state.mode === 'auto' && state.autoNextAt) {
         if (GP.autoRemainingMs(state) <= 0) fbAdvance();

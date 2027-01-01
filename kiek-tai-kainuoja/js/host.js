@@ -26,7 +26,7 @@
   const DURATION_MS = 30000;
   const MIN_DURATION_S = 5, MAX_DURATION_S = 300;
   const TOTAL = 100, PER_STAGE = 20, STAGES = 5, MIN_TOTAL_Q = 5;
-  const REVEAL_GRACE_MS = 800;
+  const REVEAL_GRACE_MS = 2200;
   function totalQ() { return Math.max(MIN_TOTAL_Q, Math.min(TOTAL, Math.round(Number(h && h.totalQuestions) || TOTAL))); }
   function clampTotal(v) { return Math.max(MIN_TOTAL_Q, Math.min(TOTAL, Math.round(Number(v) || TOTAL))); }
 
@@ -168,10 +168,14 @@
     return true;
   }
 
-  let stateBroadcastTimer = 0;
+  let stateBroadcastTimer = 0, hostRenderTimer = 0;
   function scheduleStateBroadcast(ms) {
     if (stateBroadcastTimer) return;
-    stateBroadcastTimer = setTimeout(() => { stateBroadcastTimer = 0; publishState(); }, ms || 120);
+    stateBroadcastTimer = setTimeout(() => { stateBroadcastTimer = 0; publishState(); }, ms || 100);
+  }
+  function scheduleHostRender(ms) {
+    if (hostRenderTimer) return;
+    hostRenderTimer = setTimeout(() => { hostRenderTimer = 0; renderHost(); }, ms || 100);
   }
 
   // ---------- derived ----------
@@ -232,6 +236,7 @@
   function revealQuestion(reason) {
     if (!h || h.phase !== 'question') return;
     if (stateBroadcastTimer) { clearTimeout(stateBroadcastTimer); stateBroadcastTimer = 0; }
+    if (hostRenderTimer) { clearTimeout(hostRenderTimer); hostRenderTimer = 0; }
     const q = questions[h.qIndex];
     if (!q) return;
     const ans = answers[q.id] || {};
@@ -517,7 +522,7 @@
         }
         if (h.leaderboard) { const r = h.leaderboard.find(x => x.playerId === pid); if (r) r.name = name; }
       }
-      bump(); publishState(); renderHost();
+      bump(); scheduleStateBroadcast(80); scheduleHostRender(80);
       return;
     }
     if (h.phase === 'final') { sendNotice(pid, 'finished'); return; }
@@ -530,7 +535,7 @@
       h.leaderboard = makeLeaderboard();
       if (h.break) h.break.leaderboard = h.leaderboard;
     }
-    bump(); publishState(); renderHost();
+    bump(); scheduleStateBroadcast(80); scheduleHostRender(80);
   }
 
   function handleAnswer(d) {
@@ -546,17 +551,12 @@
     const cents = Number(d.guessCents);
     if (!Number.isInteger(cents) || cents < 1 || cents > 9999999) return;
     if (!answers[q.id]) answers[q.id] = {};
-    if (answers[q.id][pid]) {
-      // Duplicate retry: acknowledge again so the player stops resending.
-      sendNotice(pid, 'answer_ack', { qid: q.id, guessCents: answers[q.id][pid].guessCents });
-      return;
-    }
+    if (answers[q.id][pid]) return; // duplicate retry, already counted
     answers[q.id][pid] = { guessCents: cents, ts: Date.now() };
     if (!h.answeredIds.includes(pid)) h.answeredIds.push(pid);
-    sendNotice(pid, 'answer_ack', { qid: q.id, guessCents: cents });
     const all = h.players.length > 0 && h.players.every(p => answers[q.id][p.id]);
     if (all) { revealQuestion('all'); return; }
-    bump(); renderHost(); scheduleStateBroadcast(120);
+    bump(); scheduleHostRender(100); scheduleStateBroadcast(100);
   }
 
   // ---------- host UI ----------
